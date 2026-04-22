@@ -1,0 +1,8 @@
+{
+    "recommendations": [
+        "blackboxapp.blackbox",
+        "cweijan.vscode-postgresql-client2",
+        "mtxr.sql-tools",
+        "spmeesseman.vscode-postgresql"
+    ]
+}

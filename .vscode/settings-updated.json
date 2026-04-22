@@ -1,0 +1,16 @@
+{
+    "codium.codeCompletion.enable": true,
+    "editor.formatOnSave": true,
+    "sqlfluff.dialect": "postgres",
+    "files.associations": {
+        "*.sql": "postgresql"
+    },
+    "[postgresql]": {
+        "editor.defaultFormatter": "mtxr.sql-formatter"
+    },
+    "[sql]": {
+        "editor.defaultFormatter": "mtxr.sql-formatter"
+    },
+    "mssql.validateOnLoad": false,
+    "mssql.syntaxErrorCheck": false
+}

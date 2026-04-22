@@ -1,0 +1,8 @@
+{
+    "codium.codeCompletion.enable": true,
+    "editor.formatOnSave": true,
+    "sqlfluff.dialect": "postgres",
+    "files.associations": {
+        "*.sql": "sql"
+    }
+}
