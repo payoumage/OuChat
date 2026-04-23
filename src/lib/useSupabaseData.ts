@@ -2,6 +2,21 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from './supabaseClient';
 import { toast } from 'sonner';
 
+export interface Group {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  avatar: string;
+  member_count: number;
+  posts_count: number;
+  creator_id: string;
+  isJoined?: boolean;
+  memberCount?: number;
+  posts?: number;
+  group_members?: { user_id: string }[];
+}
+
 // Notifications
 export const useNotifications = () => {
   return useQuery({
@@ -19,6 +34,23 @@ export const useNotifications = () => {
       if (error) throw error;
       return data || [];
     },
+  });
+};
+
+export const useInterestedInEvent = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (eventId: string) => {
+      const { error } = await supabase.rpc('increment_event_attendees', { event_id: eventId });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+      toast.success('Added to interested list!');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to update interest');
+    }
   });
 };
 
@@ -76,6 +108,8 @@ export const useGroups = () => {
 
       return data.map(group => ({
         ...group,
+        memberCount: group.member_count || 0,
+        posts: group.posts_count || 0,
         isJoined: group.group_members?.some((m: { user_id: string }) => m.user_id === user?.id) || false
       }));
     },
@@ -133,5 +167,59 @@ export const useLeaveGroup = () => {
     onError: (error: Error) => {
       toast.error(error.message || 'Failed to leave group');
     }
+  });
+};
+
+export const useCreateGroup = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (newGroup: { name: string; category: string; description: string; avatar?: string }) => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not authenticated');
+
+      const { data, error } = await supabase
+        .from('groups')
+        .insert({
+          ...newGroup,
+          creator_id: user.id,
+          member_count: 1,
+          posts_count: 0,
+          avatar: newGroup.avatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${newGroup.name}`
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      // Automatically join the creator to the group
+      await supabase
+        .from('group_members')
+        .insert({ group_id: data.id, user_id: user.id });
+
+      return data;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['groups'] });
+      toast.success('Group created successfully!');
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || 'Failed to create group');
+    }
+  });
+};
+
+// Events
+export const useEvents = () => {
+  return useQuery({
+    queryKey: ['events'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('events')
+        .select('*')
+        .order('date', { ascending: true });
+
+      if (error) throw error;
+      return data || [];
+    },
   });
 };

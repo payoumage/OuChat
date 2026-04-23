@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import type { User } from '@/types';
+import { CURRENT_USER, USERS } from '@/constants/mockData';
 import { useCreatePost, usePosts, useStories, useTogglePostLike } from '@/lib/api';
 import { Skeleton } from '@/components/ui/skeleton';
 import FeedPost from '@/components/features/FeedPost';
@@ -25,6 +25,7 @@ const FeedPage = () => {
   const stories = storiesData || [];
   const createPostMutation = useCreatePost();
   const toggleLikeMutation = useTogglePostLike();
+  const [showComposer, setShowComposer] = useState<'business' | 'poll' | 'event' | 'live' | null>(null);
   const [showSuggested, setShowSuggested] = useState(true);
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all');
   const [sortBy, setSortBy] = useState<SortBy>('latest');
@@ -34,69 +35,12 @@ const FeedPage = () => {
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(new Date());
   const refreshTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
-  
-  const USERS: User[] = [
-    {
-      id: 'u2',
-      name: 'Li Wei',
-      username: '@li.wei',
-      avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&h=150&fit=crop&crop=face',
-      bio: 'Business analyst in Shanghai 📊',
-      followers: 3201,
-      following: 218,
-      isOnline: true,
-      joinedAt: '2024-02-01',
-    },
-    {
-      id: 'u3',
-      name: 'Sarah Johnson',
-      username: '@sarah.j',
-      avatar: 'https://images.unsplash.com/photo-1494790108755-2616b612b789?w=150&h=150&fit=crop&crop=face',
-      bio: 'UX Designer | New York 🗽',
-      followers: 5720,
-      following: 431,
-      isOnline: false,
-      joinedAt: '2023-12-10',
-    },
-    {
-      id: 'u4',
-      name: 'Tanvir Hossain',
-      username: '@tanvir.h',
-      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&h=150&fit=crop&crop=face',
-      bio: 'Freelancer from Chittagong 💻',
-      followers: 987,
-      following: 654,
-      isOnline: true,
-      joinedAt: '2024-03-05',
-    },
-    {
-      id: 'u5',
-      name: 'Chen Fang',
-      username: '@chen.fang',
-      avatar: 'https://images.unsplash.com/photo-1488161628813-04466f872be2?w=150&h=150&fit=crop&crop=face',
-      bio: 'Fintech enthusiast from Beijing 💰',
-      followers: 2341,
-      following: 178,
-      isOnline: false,
-      joinedAt: '2024-01-28',
-    },
-  ];
 
   // Enhanced post creation with more metadata
-  const handleNewPost = (content: string, image?: File, postType: 'text' | 'business' | 'poll' | 'event' = 'text') => {
-    const postData = {
-      authorId: 'u1',
-      author: {
-        id: 'u1',
-        name: 'Rafi Ahmed',
-        username: '@rafi.ahmed',
-        avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&h=150&fit=crop&crop=face',
-        bio: '',
-        followers: 1842,
-        following: 392,
-        isOnline: true,
-        joinedAt: '2024-01-15',
-      },
+  const handleNewPost = (content: string, image?: File, postType: 'text' | 'business' | 'poll' | 'event' | 'live' = 'text') => {
+    const postData: Partial<Post> = {
+      authorId: CURRENT_USER.id,
+      author: CURRENT_USER,
       content,
       image: image ? URL.createObjectURL(image) : undefined,
       type: postType,
@@ -120,12 +64,17 @@ const FeedPage = () => {
     });
   };
 
+  const handleLoadMore = () => {
+    // Simulate infinite scroll - can connect to useInfiniteQuery later
+    toast.success('Loaded more posts!');
+  };
+
   // Filter and sort posts
   const filteredAndSortedPosts = posts
     .filter(post => {
       if (searchQuery) {
         return post.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
-               post.author.name.toLowerCase().includes(searchQuery.toLowerCase());
+          post.author.name.toLowerCase().includes(searchQuery.toLowerCase());
       }
       return true;
     })
@@ -218,12 +167,12 @@ const FeedPage = () => {
             />
           </div>
           <button
-              onClick={() => setShowFilters(!showFilters)}
-              className="p-2 rounded-xl bg-secondary hover:bg-secondary/70 transition-colors"
-              title="Filters"
-            >
-              <Filter size={16} className="text-muted-foreground" />
-            </button>
+            onClick={() => setShowFilters(!showFilters)}
+            className="p-2 rounded-xl bg-secondary hover:bg-secondary/70 transition-colors"
+            title="Filters"
+          >
+            <Filter size={16} className="text-muted-foreground" />
+          </button>
         </div>
       </div>
 
@@ -292,11 +241,10 @@ const FeedPage = () => {
                   <button
                     key={key}
                     onClick={() => setFeedFilter(key as FeedFilter)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
-                      feedFilter === key
-                        ? 'bg-brand-green text-white'
-                        : 'bg-secondary text-muted-foreground hover:bg-secondary/70'
-                    }`}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${feedFilter === key
+                      ? 'bg-brand-green text-white'
+                      : 'bg-secondary text-muted-foreground hover:bg-secondary/70'
+                      }`}
                   >
                     <Icon size={14} />
                     {label}
@@ -315,11 +263,10 @@ const FeedPage = () => {
                   <button
                     key={key}
                     onClick={() => setSortBy(key as SortBy)}
-                    className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
-                      sortBy === key
-                        ? 'bg-brand-green text-white'
-                        : 'bg-secondary text-muted-foreground hover:bg-secondary/70'
-                    }`}
+                    className={`flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-medium transition-colors ${sortBy === key
+                      ? 'bg-brand-green text-white'
+                      : 'bg-secondary text-muted-foreground hover:bg-secondary/70'
+                      }`}
                   >
                     <Icon size={14} />
                     {label}
@@ -341,28 +288,28 @@ const FeedPage = () => {
         {/* Quick Post Actions */}
         <div className="flex gap-2 overflow-x-auto scrollbar-thin pb-1">
           <button
-            onClick={() => toast.info('Business post composer opened')}
+            onClick={() => setShowComposer('business')}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-secondary hover:bg-secondary/70 transition-colors flex-shrink-0"
           >
             <Briefcase size={16} className="text-blue-500" />
             <span className="text-sm font-medium text-foreground">Business</span>
           </button>
           <button
-            onClick={() => toast.info('Poll creator opened')}
+            onClick={() => setShowComposer('poll')}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-secondary hover:bg-secondary/70 transition-colors flex-shrink-0"
           >
             <BarChart3 size={16} className="text-purple-500" />
             <span className="text-sm font-medium text-foreground">Poll</span>
           </button>
           <button
-            onClick={() => toast.info('Event planner opened')}
+            onClick={() => setShowComposer('event')}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-secondary hover:bg-secondary/70 transition-colors flex-shrink-0"
           >
             <Calendar size={16} className="text-green-500" />
             <span className="text-sm font-medium text-foreground">Event</span>
           </button>
           <button
-            onClick={() => toast.info('Live discussion started')}
+            onClick={() => setShowComposer('live')}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-secondary hover:bg-secondary/70 transition-colors flex-shrink-0"
           >
             <Zap size={16} className="text-orange-500" />
@@ -439,10 +386,10 @@ const FeedPage = () => {
             {USERS.map(user => (
               <div key={user.id} className="flex flex-col items-center gap-2 flex-shrink-0 w-20">
                 <div className="relative">
-                  <img 
-                    src={user.avatar} 
-                    alt={user.name} 
-                    className="w-14 h-14 rounded-full object-cover border-2 border-border" 
+                  <img
+                    src={user.avatar}
+                    alt={user.name}
+                    className="w-14 h-14 rounded-full object-cover border-2 border-border"
                     referrerPolicy="no-referrer"
                   />
                   {user.isOnline && (
@@ -500,17 +447,56 @@ const FeedPage = () => {
         <VirtualFeed posts={filteredAndSortedPosts} />
       )}
 
+      {showComposer && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-4" onClick={() => setShowComposer(null)}>
+          <div className="glass rounded-3xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-6">
+              <h3 className="text-xl font-bold text-foreground capitalize">
+                {showComposer} Post
+              </h3>
+              <button onClick={() => setShowComposer(null)} className="p-2 rounded-xl hover:bg-secondary text-muted-foreground">
+                <X size={20} />
+              </button>
+            </div>
+            <textarea
+              placeholder={`What's happening with this ${showComposer === 'live' ? 'live session' : showComposer}...`}
+              className="w-full bg-secondary border border-border rounded-2xl p-4 text-sm resize-none h-48 focus:border-primary/50 mb-4"
+              onKeyDown={e => {
+                if (e.key === 'Enter' && e.metaKey) {
+                  e.preventDefault();
+                  const content = e.currentTarget.value;
+                  handleNewPost(content, undefined, showComposer as any);
+                  setShowComposer(null);
+                }
+              }}
+            />
+            <button
+              onClick={() => {
+                const textarea = document.querySelector('textarea') as HTMLTextAreaElement;
+                const content = textarea?.value || '';
+                handleNewPost(content, undefined, showComposer as any);
+                setShowComposer(null);
+              }}
+              className="w-full py-4 rounded-2xl gradient-green text-white font-semibold text-sm hover:opacity-90"
+            >
+              Post {showComposer.slice(0, 1).toUpperCase() + showComposer.slice(1)}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Load More Button */}
       {filteredAndSortedPosts.length === 0 && (
         <div className="text-center py-4">
           <button
-            onClick={() => toast.info('Loading more posts...')}
+            onClick={handleLoadMore}
             className="px-6 py-3 rounded-xl bg-secondary hover:bg-secondary/70 transition-colors text-sm font-medium text-foreground"
           >
             Load More Posts
           </button>
         </div>
       )}
+
     </div>
   );
 };

@@ -26,7 +26,7 @@ const BottomNav = ({ activeTab, onTabChange }: BottomNavProps) => {
       <div className="flex items-center justify-around px-1 py-1">
         {navItems.map(({ id, icon: Icon, label }) => {
           const isActive = activeTab === id;
-          const badge = id === 'chat' ? unreadMessages : 0;
+          const badge = id === 'chat' ? unreadMessages : (id === 'contacts' ? 0 : 0); // contacts badge TBD
 
           return (
             <button
@@ -56,9 +56,8 @@ const BottomNav = ({ activeTab, onTabChange }: BottomNavProps) => {
               </span>
 
               <span
-                className={`text-[10px] font-medium transition-all duration-200 leading-none ${
-                  isActive ? 'text-brand-green' : 'text-muted-foreground group-hover:text-foreground'
-                }`}
+                className={`text-[10px] font-medium transition-all duration-200 leading-none ${isActive ? 'text-brand-green' : 'text-muted-foreground group-hover:text-foreground'
+                  }`}
               >
                 {label}
               </span>

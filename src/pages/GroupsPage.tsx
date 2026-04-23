@@ -1,16 +1,16 @@
 import { useState, useEffect } from 'react';
-import { Search, Users, Plus, Globe, TrendingUp, X, Loader2, Info, ArrowRight } from 'lucide-react';
+import { Search, Users, Plus, Globe, TrendingUp, X, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { useGroups, useJoinGroup, useLeaveGroup } from '@/lib/useSupabaseData';
+import { useGroups, useJoinGroup, useLeaveGroup, useCreateGroup, type Group } from '@/lib/useSupabaseData';
 import { supabase } from '@/lib/supabaseClient';
 import { useQueryClient } from '@tanstack/react-query';
 
 const categoryColors: Record<string, string> = {
-  Finance:    'text-green-400 bg-green-400/10 border-green-400/20',
+  Finance: 'text-green-400 bg-green-400/10 border-green-400/20',
   Technology: 'text-blue-400 bg-blue-400/10 border-blue-400/20',
-  Crypto:     'text-yellow-400 bg-yellow-400/10 border-yellow-400/20',
-  Work:       'text-purple-400 bg-purple-400/10 border-purple-400/20',
-  Business:   'text-orange-400 bg-orange-400/10 border-orange-400/20',
+  Crypto: 'text-yellow-400 bg-yellow-400/10 border-yellow-400/20',
+  Work: 'text-purple-400 bg-purple-400/10 border-purple-400/20',
+  Business: 'text-orange-400 bg-orange-400/10 border-orange-400/20',
 };
 
 const FILTERS = ['All', 'Finance', 'Technology', 'Crypto', 'Work', 'Business'] as const;
@@ -20,6 +20,7 @@ const GroupsPage = () => {
   const { data: groups = [], isLoading } = useGroups();
   const joinGroup = useJoinGroup();
   const leaveGroup = useLeaveGroup();
+  const createGroup = useCreateGroup();
 
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<'all' | 'joined'>('all');
@@ -63,18 +64,32 @@ const GroupsPage = () => {
   };
 
   const handleCreateGroup = () => {
-    toast.info('Create group feature coming in next phase');
-    setShowCreateGroup(false);
+    if (!newGroupName.trim() || !newDescription.trim()) {
+      toast.error('Please fill in all fields');
+      return;
+    }
+
+    createGroup.mutate({
+      name: newGroupName,
+      category: newCategory,
+      description: newDescription,
+    }, {
+      onSuccess: () => {
+        setShowCreateGroup(false);
+        setNewGroupName('');
+        setNewDescription('');
+      }
+    });
   };
 
-  const filtered = groups.filter(g => {
+  const filtered = groups.filter((g: Group) => {
     const matchSearch = g.name.toLowerCase().includes(search.toLowerCase()) || g.description.toLowerCase().includes(search.toLowerCase());
     const matchTab = activeFilter === 'all' || g.isJoined;
     const matchCat = categoryFilter === 'All' || g.category === categoryFilter;
     return matchSearch && matchTab && matchCat;
   });
 
-  const joinedCount = groups.filter(g => g.isJoined).length;
+  const joinedCount = groups.filter((g: Group) => g.isJoined).length;
 
   return (
     <div className="space-y-4">
@@ -90,7 +105,10 @@ const GroupsPage = () => {
         </div>
         <div className="glass rounded-2xl p-3 text-center">
           <p className="text-lg font-bold text-foreground">
-            {(groups.reduce((a, g) => a + g.memberCount, 0) / 1000).toFixed(0)}K
+            {(() => {
+              const total = groups.reduce((a: number, g: Group) => a + (g.memberCount || 0), 0);
+              return total >= 1000 ? `${(total / 1000).toFixed(1)}K` : total;
+            })()}
           </p>
           <p className="text-xs text-muted-foreground mt-0.5">Members</p>
         </div>
@@ -123,9 +141,8 @@ const GroupsPage = () => {
           <button
             key={f}
             onClick={() => setActiveFilter(f)}
-            className={`flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 capitalize ${
-              activeFilter === f ? 'gradient-green text-white shadow-sm' : 'text-muted-foreground hover:text-foreground'
-            }`}
+            className={`flex-1 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 capitalize ${activeFilter === f ? 'gradient-green text-white shadow-sm' : 'text-muted-foreground hover:text-foreground'
+              }`}
           >
             {f === 'joined' ? `Joined (${joinedCount})` : 'Discover'}
           </button>
@@ -138,11 +155,10 @@ const GroupsPage = () => {
           <button
             key={cat}
             onClick={() => setCategoryFilter(cat)}
-            className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-all duration-200 ${
-              categoryFilter === cat
-                ? 'gradient-green text-white border-transparent'
-                : 'bg-secondary border-border text-muted-foreground hover:text-foreground hover:border-primary/30'
-            }`}
+            className={`flex-shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-all duration-200 ${categoryFilter === cat
+              ? 'gradient-green text-white border-transparent'
+              : 'bg-secondary border-border text-muted-foreground hover:text-foreground hover:border-primary/30'
+              }`}
           >
             {cat}
           </button>
@@ -151,62 +167,70 @@ const GroupsPage = () => {
 
       {/* Groups List */}
       <div className="space-y-3">
-        {filtered.map(group => (
-          <div key={group.id} className="glass rounded-2xl p-4 card-hover">
-            <div className="flex gap-3">
-              <img 
-                src={group.avatar} 
-                alt={group.name} 
-                className="w-14 h-14 rounded-2xl object-cover flex-shrink-0" 
-                referrerPolicy="no-referrer"
-              />
-              <div className="flex-1 min-w-0">
-                <div className="flex items-start justify-between gap-2 mb-1">
-                  <div className="min-w-0">
-                    <h3 className="font-semibold text-foreground text-sm truncate">{group.name}</h3>
-                    <span className={`inline-block text-[10px] px-2 py-0.5 rounded-full font-medium border mt-0.5 ${categoryColors[group.category] || 'text-muted-foreground bg-secondary border-border'}`}>
-                      {group.category}
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => handleJoinToggle(group.id, group.isJoined)}
-                    className={`flex-shrink-0 px-4 py-2 rounded-xl text-xs font-semibold transition-all duration-200 min-h-[36px] ${
-                      group.isJoined
-                        ? 'bg-secondary text-muted-foreground hover:bg-red-500/10 hover:text-red-400 border border-border'
-                        : 'gradient-green text-white hover:opacity-90'
-                    }`}
-                  >
-                    {group.isJoined ? 'Leave' : 'Join'}
-                  </button>
-                </div>
-                <p className="text-xs text-muted-foreground line-clamp-2 mb-2">{group.description}</p>
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Users size={11} />
-                    <span>{group.memberCount.toLocaleString()}</span>
-                  </div>
-                  <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Globe size={11} />
-                    <span>{group.posts.toLocaleString()} posts</span>
-                  </div>
-                  {group.isJoined && (
-                    <div className="flex items-center gap-1 text-xs text-brand-green">
-                      <TrendingUp size={11} />
-                      <span>Member</span>
+        {isLoading ? (
+          <div className="flex flex-col items-center justify-center py-12 glass rounded-2xl gap-3">
+            <Loader2 size={32} className="text-brand-green animate-spin" />
+            <p className="text-sm text-muted-foreground font-medium">Finding communities...</p>
+          </div>
+        ) : (
+          <>
+            {filtered.map((group: Group) => (
+              <div key={group.id} className="glass rounded-2xl p-4 card-hover">
+                <div className="flex gap-3">
+                  <img
+                    src={group.avatar}
+                    alt={group.name}
+                    className="w-14 h-14 rounded-2xl object-cover flex-shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-start justify-between gap-2 mb-1">
+                      <div className="min-w-0">
+                        <h3 className="font-semibold text-foreground text-sm truncate">{group.name}</h3>
+                        <span className={`inline-block text-[10px] px-2 py-0.5 rounded-full font-medium border mt-0.5 ${categoryColors[group.category] || 'text-muted-foreground bg-secondary border-border'}`}>
+                          {group.category}
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => handleJoinToggle(group.id, group.isJoined)}
+                        className={`flex-shrink-0 px-4 py-2 rounded-xl text-xs font-semibold transition-all duration-200 min-h-[36px] ${group.isJoined
+                          ? 'bg-secondary text-muted-foreground hover:bg-red-500/10 hover:text-red-400 border border-border'
+                          : 'gradient-green text-white hover:opacity-90'
+                          }`}
+                      >
+                        {group.isJoined ? 'Leave' : 'Join'}
+                      </button>
                     </div>
-                  )}
+                    <p className="text-xs text-muted-foreground line-clamp-2 mb-2">{group.description}</p>
+                    <div className="flex items-center gap-4">
+                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Users size={11} />
+                        <span>{group.memberCount.toLocaleString()}</span>
+                      </div>
+                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Globe size={11} />
+                        <span>{group.posts.toLocaleString()} posts</span>
+                      </div>
+                      {group.isJoined && (
+                        <div className="flex items-center gap-1 text-xs text-brand-green">
+                          <TrendingUp size={11} />
+                          <span>Member</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          </div>
-        ))}
+            ))}
 
-        {filtered.length === 0 && (
-          <div className="text-center py-12 glass rounded-2xl">
-            <Users size={36} className="text-muted-foreground mx-auto mb-3" />
-            <p className="text-foreground font-medium">No communities found</p>
-            <p className="text-sm text-muted-foreground mt-1">Try adjusting your search or filters</p>
-          </div>
+            {filtered.length === 0 && (
+              <div className="text-center py-12 glass rounded-2xl">
+                <Users size={36} className="text-muted-foreground mx-auto mb-3" />
+                <p className="text-foreground font-medium">No communities found</p>
+                <p className="text-sm text-muted-foreground mt-1">Try adjusting your search or filters</p>
+              </div>
+            )}
+          </>
         )}
       </div>
 
@@ -218,7 +242,7 @@ const GroupsPage = () => {
                 <p className="text-lg font-semibold text-foreground">Create a new community</p>
                 <p className="text-xs text-muted-foreground">Launch your own group in seconds.</p>
               </div>
-<button onClick={() => setShowCreateGroup(false)} aria-label="Close create group modal" title="Close" className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors">
+              <button onClick={() => setShowCreateGroup(false)} aria-label="Close create group modal" title="Close" className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors">
                 <X size={16} />
               </button>
             </div>
@@ -245,7 +269,20 @@ const GroupsPage = () => {
                 placeholder="Short group description"
                 className="w-full bg-secondary border border-border rounded-2xl px-4 py-3 text-sm text-foreground outline-none focus:border-primary/50 transition-colors resize-none h-24"
               />
-              <button onClick={handleCreateGroup} className="w-full py-3 rounded-2xl gradient-green text-white font-semibold">Create Group</button>
+              <button
+                onClick={handleCreateGroup}
+                disabled={createGroup.isPending}
+                className="w-full py-3 rounded-2xl gradient-green text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
+              >
+                {createGroup.isPending ? (
+                  <>
+                    <Loader2 size={18} className="animate-spin" />
+                    Creating...
+                  </>
+                ) : (
+                  'Create Group'
+                )}
+              </button>
             </div>
           </div>
         </div>

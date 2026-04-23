@@ -129,6 +129,7 @@ const FeedPost = ({ post }: FeedPostProps) => {
         </div>
         <button
           onClick={() => { setBookmarked(!bookmarked); toast.success(bookmarked ? 'Removed from saved' : 'Saved!'); }}
+          aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark post'}
           className={`p-2.5 rounded-xl transition-all duration-200 min-w-[44px] min-h-[44px] flex items-center justify-center ${bookmarked ? 'text-yellow-400 bg-yellow-500/10' : 'text-muted-foreground hover:text-yellow-400 hover:bg-yellow-500/5'
             }`}
         >
@@ -159,7 +160,7 @@ const FeedPost = ({ post }: FeedPostProps) => {
               <button
                 onClick={handleComment}
                 disabled={!commentInput.trim()}
-                title="Send comment"
+                aria-label="Send comment"
                 className="p-2 rounded-xl gradient-green text-white disabled:opacity-40 flex items-center justify-center min-w-[36px] min-h-[36px]"
               >
                 <Send size={14} />

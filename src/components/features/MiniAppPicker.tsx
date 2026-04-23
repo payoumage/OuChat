@@ -27,11 +27,15 @@ const MiniAppPicker = ({ conversationId, onClose }: MiniAppPickerProps) => {
       // Initialize app data based on type
       let initialData: Record<string, string | number | boolean | null | object | string[]> = {};
       if (type === 'poll') {
-        initialData = { question: 'What do you think?', options: ['Yes', 'No'], votes: {} };
+        const question = window.prompt('Enter poll question:') || 'What do you think?';
+        const options = (window.prompt('Enter options (comma separated):') || 'Yes,No').split(',').map(o => o.trim());
+        initialData = { question, options, votes: {} };
       } else if (type === 'todo') {
         initialData = { tasks: [] };
       } else if (type === 'chess') {
-        initialData = { fen: 'start', turn: 'w' };
+        initialData = { fen: 'start', turn: 'w', lastMove: '', winner: '' };
+      } else if (type === 'game') {
+        initialData = { score: 0, highScore: 0, level: 1, status: 'playing' };
       }
 
       const { data: newApp, error } = await supabase
@@ -52,7 +56,7 @@ const MiniAppPicker = ({ conversationId, onClose }: MiniAppPickerProps) => {
         .from('messages')
         .insert({
           conversation_id: conversationId,
-          sender_id: user.id,
+          user_id: user.id,
           content: `Launched ${type}`,
           type: 'miniapp',
           mini_app_id: newApp.id,

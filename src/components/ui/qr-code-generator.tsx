@@ -32,7 +32,9 @@ const QRCodeGenerator = ({ data, size = 200, className = '' }: QRCodeGeneratorPr
 
   if (!qrCodeUrl) {
     return (
-      <div className={`flex items-center justify-center bg-gray-100 rounded-lg ${className}`} style={{ width: size, height: size }}>
+      <div
+        className={`w-[${size}px] h-[${size}px] flex items-center justify-center bg-gray-100 rounded-lg ${className}`}
+      >
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900"></div>
       </div>
     );
@@ -42,11 +44,12 @@ const QRCodeGenerator = ({ data, size = 200, className = '' }: QRCodeGeneratorPr
     <img
       src={qrCodeUrl}
       alt="QR Code"
-      className={className}
-      style={{ width: size, height: size }}
+      className={`w-[${size}px] h-[${size}px] ${className}`}
       referrerPolicy="no-referrer"
     />
   );
+
 };
 
 export default QRCodeGenerator;
+

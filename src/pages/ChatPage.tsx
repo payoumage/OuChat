@@ -1,4 +1,4 @@
-import { useRef, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
+import { useRef, useEffect, useMemo, useCallback, useState, startTransition } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { useQueryClient } from '@tanstack/react-query';
@@ -24,22 +24,23 @@ import {
 } from '@/lib/api';
 import { Message } from '@/types';
 import {
-  X, MessageSquare, UserPlus, Users, AlertCircle, RefreshCw
+  X, MessageSquare, UserPlus, Users, AlertCircle, RefreshCw, Search
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { ErrorBoundary } from '@/components/ui/error-boundary';
-import { useChatState } from '@/hooks/useChatState';
+import { useChatStore, useChatRealtime } from '@/store/chatStore';
 import ChatList from '@/components/features/ChatList';
 import MessageInput from '@/components/features/MessageInput';
 import MessageBubble from '@/components/features/MessageBubble';
 import { MessageSkeleton } from '@/components/features/MessageSkeleton';
-import { WALLET_BALANCES } from '@/constants/mockData';
+import { WALLET_BALANCES_ARRAY } from '@/constants/mockData';
 
-// Lazy loaded components
-const ChatWindow = lazy(() => import('@/components/features/ChatWindow'));
-const QRCodeScanner = lazy(() => import('@/components/ui/qr-code-scanner'));
-const PaymentTransferModal = lazy(() => import('@/components/features/PaymentTransferModal'));
-const CreateGroupModal = lazy(() => import('@/components/features/CreateGroupModal'));
+// Core features
+import ChatWindow from '@/components/features/ChatWindow';
+import ThreadView from '@/components/features/ThreadView';
+import QRCodeScanner from '@/components/ui/qr-code-scanner';
+import PaymentTransferModal from '@/components/features/PaymentTransferModal';
+import CreateGroupModal from '@/components/features/CreateGroupModal';
 
 const ChatPage = () => {
   const queryClient = useQueryClient();
@@ -48,47 +49,53 @@ const ChatPage = () => {
   const contacts = useMemo(() => contactsData || [], [contactsData]);
   const { mutate: createConvo } = useCreateConversation();
 
-  // Use consolidated state hook
+  // Zustand global state - consolidated, performant
   const {
-    showExtras,
-    setShowExtras,
-    showEmoji,
-    setShowEmoji,
-    showChatInfo,
-    setShowChatInfo,
-    editingId,
-    setEditingId,
-    reactionTarget,
-    setReactionTarget,
-    showQRScanner,
-    setShowQRScanner,
-    showPaymentModal,
-    setShowPaymentModal,
-    showNewChat,
-    setShowNewChat,
-    showContactPicker,
-    setShowContactPicker,
-    showCreateGroup,
-    setShowCreateGroup,
-    isAddingMember,
-    setIsAddingMember,
     input,
-    setInput,
     messageSearch,
-    setMessageSearch,
-    search,
-    setSearch,
     imagePreview,
-    setImagePreview,
     selectedConvo,
-    setSelectedConvo,
     replyingTo,
-    setReplyingTo,
     playingAudio,
-    setPlayingAudio,
     isTyping,
+    showExtras,
+    showEmoji,
+    showChatInfo,
+    editingId,
+    reactionTarget,
+    showQRScanner,
+    showPaymentModal,
+    showNewChat,
+    showContactPicker,
+    showCreateGroup,
+    isAddingMember,
+    showThread,
+    threadParentId,
+    setInput,
+    setMessageSearch,
+    setImagePreview,
+    setSelectedConvo,
+    setReplyingTo,
+    togglePlayingAudio,
+    setReactionTarget,
+    setEditingId,
+    toggleExtras,
+    toggleEmoji,
+    toggleChatInfo,
+    toggleQRScanner,
+    togglePaymentModal,
+    toggleNewChat,
+    toggleContactPicker,
+    toggleCreateGroup,
     setIsTyping,
-  } = useChatState();
+    setIsAddingMember,
+    toggleThread,
+  } = useChatStore();
+
+  const [search, setSearch] = useState('');
+
+  // Thread viewing state
+  // Thread state moved to chatStore
 
   // Chat window state
   const {
@@ -104,6 +111,8 @@ const ChatPage = () => {
 
   const photoInputRef = useRef<HTMLInputElement>(null);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
+  const selectedConvoId = selectedConvo?.id || '';
+  useChatRealtime(selectedConvoId);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastBroadcastRef = useRef<boolean>(false);
 
@@ -130,44 +139,7 @@ const ChatPage = () => {
     }
   }, [currentMessages.length]);
 
-  useEffect(() => {
-    if (!selectedConvo) return;
-
-    const subscription = subscribeToMessages(selectedConvo.id, (payload) => {
-      if (payload.eventType === 'INSERT') {
-        queryClient.invalidateQueries({ queryKey: ['messages', selectedConvo.id] });
-        queryClient.invalidateQueries({ queryKey: ['conversations'] });
-      } else if (payload.eventType === 'UPDATE') {
-        queryClient.setQueryData<Message[]>(['messages', selectedConvo.id], (old) => {
-          if (!old) return old;
-          return old.map(m => m.id === payload.new.id ? { ...m, ...payload.new } : m);
-        });
-      } else if (payload.eventType === 'DELETE') {
-        queryClient.invalidateQueries({ queryKey: ['messages', selectedConvo.id] });
-      }
-    });
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, [selectedConvo, queryClient]);
-
-  // Real-time typing status
-  useEffect(() => {
-    if (!selectedConvo) return;
-
-    const subscription = subscribeToTypingStatus(selectedConvo.id, (payload) => {
-      if (payload.userId !== 'u1') {
-        setIsTyping(payload.isTyping);
-      }
-    });
-
-    return () => {
-      subscription.unsubscribe();
-    };
-  }, [selectedConvo, setIsTyping]);
-
-  // Message status tracking
+  // Status tracking
   useEffect(() => {
     if (!selectedConvo || currentMessages.length === 0) return;
 
@@ -187,10 +159,10 @@ const ChatPage = () => {
 
   // Listen for global quick-action event to open new chat modal
   useEffect(() => {
-    const handler = () => setShowNewChat(true);
+    const handler = () => toggleNewChat();
     window.addEventListener('open-new-chat', handler as EventListener);
     return () => window.removeEventListener('open-new-chat', handler as EventListener);
-  }, [setShowNewChat]);
+  }, [toggleNewChat]);
 
   // Broadcast typing status with debounce
   useEffect(() => {
@@ -257,12 +229,13 @@ const ChatPage = () => {
       read: false,
       replyTo: replyingTo || undefined,
     } as Partial<Message>;
-    sendMessageMutation([selectedConvo.id!, messageData]);
+
+    sendMessageMutation([selectedConvo.id, messageData]);
     setInput('');
     setReplyingTo(null);
-    setShowExtras(false);
-    setShowEmoji(false);
-  }, [input, selectedConvo, editingId, replyingTo, sendMessageMutation, handleEditMessage, setInput, setReplyingTo, setShowExtras, setShowEmoji]);
+    if (showExtras) toggleExtras();
+    if (showEmoji) toggleEmoji();
+  }, [input, selectedConvo, editingId, replyingTo, sendMessageMutation, handleEditMessage, setInput, setReplyingTo, toggleExtras, toggleEmoji, showExtras, showEmoji]);
 
   const handlePhotoSend = useCallback((file: File) => {
     const reader = new FileReader();
@@ -303,9 +276,9 @@ const ChatPage = () => {
 
   const handleReplyTo = useCallback((msg: Message) => {
     setReplyingTo(msg);
-    setShowEmoji(false);
-    setShowExtras(false);
-  }, [setReplyingTo, setShowEmoji, setShowExtras]);
+    setEditingId(null);
+    setInput('');
+  }, [setReplyingTo, setEditingId, setInput]);
 
   const handlePin = useCallback((msg: Message) => {
     if (!selectedConvo) return;
@@ -321,23 +294,27 @@ const ChatPage = () => {
       });
   }, [selectedConvo, queryClient]);
 
+  const selectConversation = useCallback((convo: typeof selectedConvo) => {
+    startTransition(() => setSelectedConvo(convo));
+  }, [setSelectedConvo]);
+
   const handleCreateGroup = useCallback((name: string, members: string[]) => {
     createGroupConversation(name, members)
       .then((newGroup) => {
         queryClient.invalidateQueries({ queryKey: ['conversations'] });
-        setSelectedConvo(newGroup);
-        setShowCreateGroup(false);
+        selectConversation(newGroup);
+        toggleCreateGroup();
         toast.success(`Group "${name}" created!`);
       })
       .catch(() => {
         toast.error('Failed to create group');
       });
-  }, [queryClient, setSelectedConvo, setShowCreateGroup]);
+  }, [queryClient, selectConversation, toggleCreateGroup]);
 
   const handleAddMember = useCallback((_conversationId: string) => {
     setIsAddingMember(true);
-    setShowContactPicker(true);
-  }, [setIsAddingMember, setShowContactPicker]);
+    toggleContactPicker();
+  }, [setIsAddingMember, toggleContactPicker]);
 
   const handleRemoveMember = useCallback((conversationId: string, userId: string) => {
     removeGroupMember(conversationId, userId)
@@ -397,96 +374,121 @@ const ChatPage = () => {
             <ChatList
               search={search}
               onSearchChange={setSearch}
-              onSelectConvo={setSelectedConvo}
+              onSelectConvo={(convo) => startTransition(() => setSelectedConvo(convo))}
             />
 
             {showNewChat && (
-              <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-4" onClick={() => setShowNewChat(false)}>
-                <div className="glass rounded-t-3xl sm:rounded-3xl w-full max-w-sm p-6" onClick={e => e.stopPropagation()}>
+              <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-4" onClick={() => toggleNewChat()}>
+                <div
+                  className="glass rounded-t-3xl sm:rounded-3xl w-full max-w-md p-6 animate-in slide-in-from-bottom duration-300"
+                  onClick={e => e.stopPropagation()}
+                >
                   <div className="flex items-center justify-between mb-6">
-                    <div>
-                      <p className="text-lg font-semibold text-foreground">Quick Actions</p>
-                      <p className="text-xs text-muted-foreground">Start chatting or manage contacts</p>
-                    </div>
-                    <button onClick={() => setShowNewChat(false)} aria-label="Close new chat modal" title="Close" className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors">
-                      <X size={16} />
+                    <h3 className="text-xl font-bold text-foreground">New Chat</h3>
+                    <button
+                      onClick={() => toggleNewChat()}
+                      title="Close"
+                      aria-label="Close"
+                      className="p-2 rounded-xl bg-secondary/50 text-muted-foreground hover:text-foreground transition-colors"
+                    >
+                      <X size={20} />
                     </button>
                   </div>
-                  <div className="space-y-3">
-                    <button
-                      onClick={() => setShowContactPicker(true)}
-                      title="New Chat"
-                      aria-label="New Chat"
-                      className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-blue-600/10 flex items-center justify-center flex-shrink-0">
-                        <MessageSquare size={20} className="text-blue-400" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold">New Chat</p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">Start a fresh conversation</p>
-                      </div>
-                    </button>
 
-                    <button
-                      onClick={() => { setShowNewChat(false); setShowCreateGroup(true); }}
-                      title="New Group"
-                      aria-label="New Group"
-                      className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-purple-600/10 flex items-center justify-center flex-shrink-0">
-                        <Users size={20} className="text-purple-400" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold">New Group</p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">Create a group conversation</p>
-                      </div>
-                    </button>
+                  <div className="grid gap-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      <button
+                        onClick={() => toggleContactPicker()}
+                        title="Select contact"
+                        aria-label="Select contact"
+                        className="flex flex-col items-center gap-3 p-4 rounded-2xl bg-[#171717] text-white transition-colors border border-border/30"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-blue-600/10 flex items-center justify-center flex-shrink-0">
+                          <MessageSquare size={20} className="text-blue-400" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold">New Chat</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">Start a fresh conversation</p>
+                        </div>
+                      </button>
 
-                    <button
-                      onClick={() => { setShowNewChat(false); navigate('/contacts', { state: { addNew: true } }); }}
-                      title="Add contacts"
-                      aria-label="Add contacts"
-                      className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-green-600/10 flex items-center justify-center flex-shrink-0">
-                        <UserPlus size={20} className="text-green-400" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold">Add Contacts</p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">Connect with new people</p>
-                      </div>
-                    </button>
+                      <button
+                        onClick={() => { toggleNewChat(); toggleCreateGroup(); }}
+                        title="New Group"
+                        aria-label="New Group"
+                        className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-purple-600/10 flex items-center justify-center flex-shrink-0">
+                          <Users size={20} className="text-purple-400" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold">New Group</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">Create a group conversation</p>
+                        </div>
+                      </button>
 
-                    <button
-                      onClick={() => { setShowNewChat(false); setShowQRScanner(true); }}
-                      title="Scan QR"
-                      aria-label="Scan QR"
-                      className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-[#9b9b9b]/10 flex items-center justify-center flex-shrink-0">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-muted-foreground"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><path d="M21 7h-2a2 2 0 0 0-2 2v2" /><path d="M3 17h2a2 2 0 0 0 2-2v-2" /></svg>
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold">Scan QR</p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">Add someone by scanning their code</p>
-                      </div>
-                    </button>
+                      <button
+                        onClick={() => { toggleNewChat(); navigate('/contacts', { state: { addNew: true } }); }}
+                        title="Add contacts"
+                        aria-label="Add contacts"
+                        className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-green-600/10 flex items-center justify-center flex-shrink-0">
+                          <UserPlus size={20} className="text-green-400" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold">Add Contacts</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">Connect with new people</p>
+                        </div>
+                      </button>
 
-                    <button
-                      onClick={() => { setShowNewChat(false); setShowPaymentModal(true); }}
-                      title="Send money"
-                      aria-label="Send money"
-                      className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-yellow-600/10 flex items-center justify-center flex-shrink-0">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-yellow-400"><path d="M12 1v22" /><path d="M17 5H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7" /></svg>
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold">Send Money</p>
-                        <p className="text-[11px] text-muted-foreground mt-0.5">Quick transfer to contacts</p>
-                      </div>
-                    </button>
+                      <button
+                        onClick={() => { toggleNewChat(); toggleQRScanner(); }}
+                        title="Scan QR"
+                        aria-label="Scan QR"
+                        className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-[#9b9b9b]/10 flex items-center justify-center flex-shrink-0">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-muted-foreground"><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /><path d="M21 7h-2a2 2 0 0 0-2 2v2" /><path d="M3 17h2a2 2 0 0 0 2-2v-2" /></svg>
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold">Scan QR</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">Add someone by scanning their code</p>
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() => { toggleNewChat(); togglePaymentModal(); }}
+                        title="Send money"
+                        aria-label="Send money"
+                        className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-yellow-600/10 flex items-center justify-center flex-shrink-0">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="text-yellow-400"><path d="M12 1v22" /><path d="M17 5H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7" /></svg>
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold">Send Money</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">Quick transfer to contacts</p>
+                        </div>
+                      </button>
+                      <button
+                        onClick={() => {
+                          toggleNewChat();
+                          toast.info('Global search coming soon');
+                        }}
+                        title="Search all messages"
+                        aria-label="Search all messages"
+                        className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-blue-600/10 flex items-center justify-center flex-shrink-0">
+                          <Search size="20" className="text-blue-400" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold">Search Messages</p>
+                          <p className="text-[11px] text-muted-foreground mt-0.5">Search across all conversations</p>
+                        </div>
+                      </button>
+                    </div>
                   </div>
 
                   {showContactPicker && (
@@ -494,7 +496,7 @@ const ChatPage = () => {
                       <div className="flex items-center justify-between mb-4 px-1">
                         <p className="text-sm font-semibold text-foreground">Select Contact</p>
                         <button
-                          onClick={() => { setShowContactPicker(false); setIsAddingMember(false); }}
+                          onClick={() => { toggleContactPicker(); setIsAddingMember(false); }}
                           title="Close contact picker"
                           aria-label="Close contact picker"
                           className="p-1.5 rounded-lg hover:bg-secondary text-muted-foreground hover:text-foreground"
@@ -509,7 +511,7 @@ const ChatPage = () => {
                             <p className="text-sm text-muted-foreground mb-1">No contacts yet</p>
                             <button
                               onClick={() => {
-                                setShowContactPicker(false);
+                                toggleContactPicker();
                                 navigate('/contacts', { state: { addNew: true } });
                               }}
                               className="text-xs text-brand-green hover:underline"
@@ -527,7 +529,7 @@ const ChatPage = () => {
                                     await addGroupMember(selectedConvo.id, contact.id);
                                     toast.success(`Added ${contact.name || contact.username} to group`);
                                     setIsAddingMember(false);
-                                    setShowContactPicker(false);
+                                    toggleContactPicker();
                                     queryClient.invalidateQueries({ queryKey: ['conversations'] });
                                   } catch (err) {
                                     toast.error('Failed to add member');
@@ -540,7 +542,7 @@ const ChatPage = () => {
                                     },
                                     onError: () => toast.error('Failed to create chat'),
                                   });
-                                  setShowContactPicker(false);
+                                  toggleContactPicker();
                                 }
                               }}
                               className="w-full flex items-center gap-3 p-3.5 rounded-xl bg-secondary/50 hover:bg-secondary transition-all border border-border/30"
@@ -579,7 +581,7 @@ const ChatPage = () => {
               reactionTarget={reactionTarget}
               showChatInfo={showChatInfo}
               onBack={() => setSelectedConvo(null)}
-              onToggleChatInfo={() => setShowChatInfo(!showChatInfo)}
+              onToggleChatInfo={toggleChatInfo}
               onToggleMessageSearch={setMessageSearch}
               onCancelReply={() => setReplyingTo(null)}
               onCancelImagePreview={() => setImagePreview(null)}
@@ -646,7 +648,7 @@ const ChatPage = () => {
                           reactionTarget={reactionTarget}
                           onSetReactionTarget={setReactionTarget}
                           playingAudio={playingAudio}
-                          onToggleAudio={setPlayingAudio}
+                          onToggleAudio={togglePlayingAudio}
                           showSenderName={selectedConvo?.isGroup}
                         />
                       </div>
@@ -664,8 +666,8 @@ const ChatPage = () => {
               showEmoji={showEmoji}
               onInputChange={setInput}
               onSend={handleSend}
-              onToggleExtras={() => setShowExtras(!showExtras)}
-              onToggleEmoji={() => setShowEmoji(!showEmoji)}
+              onToggleExtras={toggleExtras}
+              onToggleEmoji={toggleEmoji}
               onCancelEdit={() => {
                 setEditingId(null);
                 setInput('');
@@ -675,54 +677,140 @@ const ChatPage = () => {
               currentUserId="u1"
             />
           </div>
-        )}
+        )
+        }
 
         {/* Global Modals */}
-        <Suspense fallback={null}>
-          {showQRScanner && (
-            <QRCodeScanner
-              onScan={(result) => {
-                setShowQRScanner(false);
-                if (result.type === 'contact') {
-                  createConvo(result.text, {
-                    onSuccess: (newConvo) => {
-                      setSelectedConvo(newConvo);
-                      toast.success(`Started conversation with ${result.text}`);
-                    },
-                    onError: () => {
-                      toast.error('Failed to create conversation');
+        {showQRScanner && (
+          <QRCodeScanner
+            onScan={(result) => {
+              toggleQRScanner();
+              if (result.type === 'contact') {
+                createConvo(result.text, {
+                  onSuccess: (newConvo) => {
+                    setSelectedConvo(newConvo);
+                    toast.success(`Started conversation with ${result.text}`);
+                  },
+                  onError: () => {
+                    toast.error('Failed to create conversation');
+                  }
+                });
+              } else if (result.type === 'payment' || result.type === 'transfer') {
+                toast.success(`Payment/Transfer initiated: ${result.text.slice(0, 30)}`);
+              } else {
+                toast.info(`Group joined: ${result.text.slice(0, 30)}`);
+              }
+            }}
+            onClose={toggleQRScanner}
+            title="Scan Contact/Payment QR"
+          />
+        )}
+        {showPaymentModal && (
+          <PaymentTransferModal
+            onClose={togglePaymentModal}
+            onSend={(transaction) => {
+              if (selectedConvo) {
+                const messageData = {
+                  senderId: 'u1',
+                  receiverId: selectedConvo.isGroup ? selectedConvo.id : selectedConvo.participant!.id,
+                  content: transaction.description || `Sent ${transaction.currency} ${transaction.amount}`,
+                  type: 'payment',
+                  status: 'sending' as const,
+                  read: false,
+                  miniAppId: transaction.miniAppId,
+                  miniAppData: transaction.miniAppData,
+                } as Partial<Message>;
+
+                sendMessageMutation([selectedConvo.id, messageData]);
+              }
+              toast.success('Payment sent successfully!');
+              togglePaymentModal();
+            }}
+            balances={WALLET_BALANCES_ARRAY}
+          />
+        )}
+        {showCreateGroup && (
+          <CreateGroupModal
+            onClose={toggleCreateGroup}
+            onCreateGroup={handleCreateGroup}
+            availableContacts={userContacts}
+          />
+        )}
+        {showThread && threadParentId && selectedConvo && (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => toggleThread(null)}>
+            <div className="glass rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between px-6 py-4 border-b border-border/50">
+                <h3 className="text-lg font-semibold text-foreground">Thread</h3>
+                <button
+                  onClick={() => toggleThread(null)}
+                  aria-label="Close thread"
+                  title="Close"
+                  className="p-2 rounded-xl bg-secondary/50 text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto">
+                <ThreadView
+                  messages={currentMessages.filter(m => m.parentId === threadParentId || m.id === threadParentId)}
+                  onReaction={handleReaction}
+                  onReply={handleReplyTo}
+                  onEdit={setEditingId}
+                  onDelete={handleDeleteMessage}
+                  onPin={handlePin}
+                  reactionTarget={reactionTarget}
+                  onSetReactionTarget={setReactionTarget}
+                  playingAudio={playingAudio}
+                  onToggleAudio={togglePlayingAudio}
+                  participantAvatar={selectedConvo?.participant?.avatar}
+                  currentUserId="u1"
+                  showSenderName={selectedConvo?.isGroup}
+                />
+              </div>
+              <div className="px-6 py-4 border-t border-border/50 bg-background/40">
+                <div className="text-xs text-muted-foreground mb-3">Reply in thread</div>
+                <MessageInput
+                  input={input}
+                  editingId={editingId}
+                  replyingTo={replyingTo}
+                  imagePreview={imagePreview}
+                  showExtras={showExtras}
+                  showEmoji={showEmoji}
+                  onInputChange={setInput}
+                  onSend={(content, type) => {
+                    if (content && selectedConvo) {
+                      const threadMessage = {
+                        senderId: 'u1',
+                        receiverId: selectedConvo.isGroup ? selectedConvo.id : selectedConvo.participant!.id,
+                        content: content,
+                        type: type || 'text',
+                        parentId: threadParentId,
+                        status: 'sending' as const,
+                        read: false,
+                      } as Partial<Message>;
+                      sendMessageMutation([selectedConvo.id!, threadMessage]);
+                      setInput('');
+                      if (showExtras) toggleExtras();
+                      if (showEmoji) toggleEmoji();
                     }
-                  });
-                } else if (result.type === 'payment' || result.type === 'transfer') {
-                  toast.success(`Payment/Transfer initiated: ${result.text.slice(0, 30)}`);
-                } else {
-                  toast.info(`Group joined: ${result.text.slice(0, 30)}`);
-                }
-              }}
-              onClose={() => setShowQRScanner(false)}
-              title="Scan Contact/Payment QR"
-            />
-          )}
-          {showPaymentModal && (
-            <PaymentTransferModal
-              onClose={() => setShowPaymentModal(false)}
-              onSend={(_transaction) => {
-                toast.success('Payment sent successfully!');
-                setShowPaymentModal(false);
-              }}
-              balances={WALLET_BALANCES}
-            />
-          )}
-          {showCreateGroup && (
-            <CreateGroupModal
-              onClose={() => setShowCreateGroup(false)}
-              onCreateGroup={handleCreateGroup}
-              availableContacts={userContacts}
-            />
-          )}
-        </Suspense>
-      </div>
-    </ErrorBoundary>
+                  }}
+                  onToggleExtras={toggleExtras}
+                  onToggleEmoji={toggleEmoji}
+                  onCancelEdit={() => {
+                    setEditingId(null);
+                    setInput('');
+                  }}
+                  onCancelReply={() => setReplyingTo(null)}
+                  photoInputRef={photoInputRef}
+                  currentUserId="u1"
+                  conversationId={selectedConvo?.id}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div >
+    </ErrorBoundary >
   );
 };
 

@@ -1,6 +1,6 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { Message, MessageType } from '@/types';
-import { Smile, Send, Mic, PlusCircle, Image as ImageIcon, Gift, ChevronDown, X, LayoutGrid } from 'lucide-react';
+import { Smile, Send, Mic, PlusCircle, Image as ImageIcon, Gift, ChevronDown, X, LayoutGrid, Paperclip, Volume2 } from 'lucide-react';
 import { toast } from 'sonner';
 import MiniAppPicker from './MiniAppPicker';
 
@@ -12,7 +12,7 @@ interface MessageInputProps {
   showExtras: boolean;
   showEmoji: boolean;
   onInputChange: (value: string) => void;
-  onSend: (content?: string, type?: MessageType) => void;
+  onSend: (content?: string, type?: MessageType, file?: File) => void;
   onToggleExtras: () => void;
   onToggleEmoji: () => void;
   onCancelEdit: () => void;
@@ -40,14 +40,133 @@ export default function MessageInput({
   conversationId
 }: MessageInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [showMiniApps, setShowMiniApps] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingTime, setRecordingTime] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<BlobPart[]>([]);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const animationFrameRef = useRef<number>(0);
+  const analyserRef = useRef<AnalyserNode | null>(null);
 
-  const handleSendVoice = () => {
-    onSend('', 'voice');
-  };
+  useEffect(() => {
+    const frameId = animationFrameRef.current;
+    return () => {
+      if (frameId) {
+        cancelAnimationFrame(frameId);
+      }
+    };
+  }, []);
+
+  const stopRecording = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+    if (animationFrameRef.current) {
+      cancelAnimationFrame(animationFrameRef.current);
+    }
+    setIsRecording(false);
+  }, []);
+
+  const startRecording = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const audioContext = new AudioContextClass();
+      const source = audioContext.createMediaStreamSource(stream);
+      const analyser = audioContext.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      analyserRef.current = analyser;
+
+      const mediaRecorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = mediaRecorder;
+      audioChunksRef.current = [];
+      setIsRecording(true);
+      setRecordingTime(0);
+
+      // Waveform drawing
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+
+      const draw = () => {
+        if (!canvasRef.current || !analyserRef.current) return;
+        const canvas = canvasRef.current;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        animationFrameRef.current = requestAnimationFrame(draw);
+        analyserRef.current.getByteFrequencyData(dataArray);
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const barWidth = (canvas.width / bufferLength) * 2.5;
+        let x = 0;
+
+        for (let i = 0; i < bufferLength; i++) {
+          const barHeight = (dataArray[i] / 255) * canvas.height;
+          ctx.fillStyle = 'white';
+          ctx.fillRect(x, (canvas.height - barHeight) / 2, barWidth, barHeight);
+          x += barWidth + 1;
+        }
+      };
+      draw();
+
+      mediaRecorder.ondataavailable = (event) => {
+        audioChunksRef.current.push(event.data);
+      };
+
+      mediaRecorder.onstop = () => {
+        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' });
+        const file = new File([audioBlob], `voice_${Date.now()}.wav`, { type: 'audio/wav' });
+        onSend('', 'voice', file);
+        stream.getTracks().forEach(track => track.stop());
+        audioContext.close();
+        setIsRecording(false);
+      };
+
+      mediaRecorder.start();
+      const timer = setInterval(() => {
+        setRecordingTime((prev) => {
+          if (prev >= 60) {
+            stopRecording();
+            return prev;
+          }
+          return prev + 1;
+        });
+      }, 1000);
+
+      return () => {
+        clearInterval(timer);
+        if (audioContext.state !== 'closed') audioContext.close();
+      };
+    } catch (err) {
+      toast.error('Microphone access denied');
+      setIsRecording(false);
+    }
+  }, [onSend, stopRecording]);
+
+
+  const handleVoicePress = useCallback((e: React.MouseEvent | React.TouchEvent) => {
+    e.preventDefault();
+    if (isRecording) {
+      stopRecording();
+    } else {
+      startRecording();
+    }
+  }, [isRecording, startRecording, stopRecording]);
 
   const handleSendPhoto = () => {
     photoInputRef.current?.click();
+  };
+
+  const handleFileUpload = () => {
+    const file = fileInputRef.current?.files?.[0];
+    if (file && file.size < 10 * 1024 * 1024) {
+      onSend('', 'file', file);
+    } else {
+      toast.error('File too large (max 10MB)');
+    }
   };
 
   return (
@@ -93,9 +212,9 @@ export default function MessageInput({
         <div className="flex-shrink-0 border-t border-border px-3 py-2 grid grid-cols-4 gap-2 mb-2 bg-[hsl(220_30%_8%)]">
           {[
             { icon: ImageIcon, label: 'Photo', fn: handleSendPhoto },
+            { icon: Paperclip, label: 'File', fn: handleFileUpload },
             { icon: Gift, label: 'Red Packet', fn: () => onSend('🧧 Red Packet', 'redpacket') },
             { icon: LayoutGrid, label: 'Apps', fn: () => setShowMiniApps(!showMiniApps) },
-            { icon: Mic, label: 'Voice', fn: handleSendVoice },
           ].map(({ icon: Icon, label, fn }) => (
             <button key={label} onClick={fn} className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-secondary transition-colors" title={label}>
               <Icon size={18} className="text-muted-foreground hover:text-brand-green" />
@@ -146,13 +265,35 @@ export default function MessageInput({
           >
             <Send size={15} />
           </button>
+        ) : isRecording ? (
+          <button
+            onMouseUp={handleVoicePress}
+            onTouchEnd={handleVoicePress}
+            onMouseLeave={handleVoicePress}
+            className="w-20 h-11 relative rounded-2xl bg-gradient-to-r from-red-500 to-rose-600 text-white flex items-center justify-center shadow-lg shadow-red-500/25 flex-shrink-0"
+            aria-label="Release to send voice"
+          >
+            <div className="absolute inset-0 bg-gradient-to-r from-green-500 to-emerald-600 opacity-20 rounded-2xl animate-pulse" />
+            <Volume2 size={18} />
+            <span className="text-xs font-mono ml-1">{Math.floor(recordingTime / 60)}:{(recordingTime % 60).toString().padStart(2, '0')}</span>
+            {canvasRef.current && (
+              <canvas
+                ref={canvasRef}
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-16 h-4"
+                width={64}
+                height={16}
+              />
+            )}
+          </button>
         ) : (
           <button
-            onClick={handleSendVoice}
-            className="w-11 h-11 rounded-2xl bg-secondary border border-border text-muted-foreground hover:text-brand-green hover:border-green-500/40 flex items-center justify-center transition-all flex-shrink-0"
-            aria-label="Record voice message"
+            onMouseDown={handleVoicePress}
+            onTouchStart={handleVoicePress}
+            className="w-16 h-11 rounded-2xl bg-secondary border-2 border-dashed border-border text-muted-foreground hover:text-brand-green hover:border-green-500/40 flex items-center justify-center transition-all flex-shrink-0 group hover:scale-[1.02]"
+            aria-label="Hold to record voice"
           >
-            <Mic size={17} />
+            <Mic size={20} className="group-hover:scale-110 transition-transform" />
+            <span className="text-xs opacity-0 group-hover:opacity-100 transition-opacity ml-1">Hold</span>
           </button>
         )}
       </div>
@@ -172,6 +313,39 @@ export default function MessageInput({
           ))}
         </div>
       )}
+
+      {/* Hidden inputs */}
+      <input
+        ref={photoInputRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        id="photo-upload"
+        aria-label="Upload photo"
+        title="Upload photo"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) {
+            const reader = new FileReader();
+            reader.onload = () => {
+              // Assume onSend handles preview
+              onSend('', 'image', file);
+            };
+            reader.readAsDataURL(file);
+          }
+        }}
+      />
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,video/*,.pdf,.doc,.docx"
+        className="sr-only"
+        id="file-upload"
+        aria-label="Upload file"
+        title="Upload file"
+        onChange={handleFileUpload}
+      />
     </div>
   );
 }
+

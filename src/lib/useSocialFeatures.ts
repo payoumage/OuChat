@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from './supabaseClient';
 import { toast } from 'sonner';
@@ -37,10 +38,10 @@ export const useCreateVibeRoom = () => {
         .single();
 
       if (error) throw error;
-      
+
       // Auto-join creator
       await supabase.from('vibe_room_participants').insert({ room_id: data.id, user_id: user.id });
-      
+
       return data;
     },
     onSuccess: (_, conversationId) => {
@@ -125,6 +126,52 @@ export const useMiniApps = (conversationId: string) => {
       return data;
     },
   });
+};
+
+export const useMiniAppInstance = (instanceId: string, initialData?: unknown) => {
+  const queryClient = useQueryClient();
+
+  const query = useQuery({
+    queryKey: ['miniapp-instance', instanceId],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('miniapp_instances')
+        .select('*')
+        .eq('id', instanceId)
+        .single();
+
+      if (error) throw error;
+      return data;
+    },
+    initialData: initialData ? { id: instanceId, data: initialData } : undefined,
+    enabled: !!instanceId,
+  });
+
+  useEffect(() => {
+    if (!instanceId) return;
+
+    const channel = supabase
+      .channel(`miniapp-instance-${instanceId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'miniapp_instances',
+          filter: `id=eq.${instanceId}`,
+        },
+        (payload) => {
+          queryClient.setQueryData(['miniapp-instance', instanceId], payload.new);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [instanceId, queryClient]);
+
+  return query;
 };
 
 export const useUpdateMiniApp = () => {

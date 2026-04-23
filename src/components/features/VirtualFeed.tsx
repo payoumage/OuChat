@@ -9,7 +9,7 @@ interface VirtualFeedProps {
 
 export default function VirtualFeed({ posts, style }: VirtualFeedProps) {
   return (
-    <div className="space-y-4" style={style}>
+    <div className="virtual-feed" style={style}>
       <VirtuosoGrid
         style={{ height: '100%' }}
         totalCount={posts.length}

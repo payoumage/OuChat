@@ -219,6 +219,8 @@ export interface Database {
           type?: string | null
           status: string
           reply_to_id?: string | null
+          thread_id?: string | null
+          parent_id?: string | null
           reactions?: Json | null
           media_url?: string | null
           is_pinned?: boolean | null
@@ -228,6 +230,8 @@ export interface Database {
           read_at?: string | null
           is_deleted?: boolean | null
           edited_at?: string | null
+          mini_app_id?: string | null
+          mini_app_data?: Json | null
           created_at: string
           updated_at?: string | null
         }
@@ -248,6 +252,8 @@ export interface Database {
           read_at?: string | null
           is_deleted?: boolean | null
           edited_at?: string | null
+          mini_app_id?: string | null
+          mini_app_data?: Json | null
           created_at?: string
           updated_at?: string | null
         }
@@ -268,6 +274,8 @@ export interface Database {
           read_at?: string | null
           is_deleted?: boolean | null
           edited_at?: string | null
+          mini_app_id?: string | null
+          mini_app_data?: Json | null
           created_at?: string
           updated_at?: string | null
         }
@@ -369,6 +377,35 @@ export interface Database {
           description?: string | null
           status?: string
           created_at?: string
+        }
+      }
+      miniapp_instances: {
+        Row: {
+          id: string
+          conversation_id: string
+          type: string
+          data: Json
+          created_by: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          conversation_id: string
+          type: string
+          data: Json
+          created_by: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          conversation_id?: string
+          type?: string
+          data?: Json
+          created_by?: string
+          created_at?: string
+          updated_at?: string
         }
       }
     }

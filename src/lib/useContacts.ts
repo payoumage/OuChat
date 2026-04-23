@@ -1,11 +1,27 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from './supabaseClient';
-import type { Database } from '@/types/supabase-updated';
 import type { Contact } from '@/types';
 
-type FriendRow = Database['public']['Tables']['friends']['Row'];
-type ProfileRow = Database['public']['Tables']['profiles']['Row'];
-type FriendStatus = Database['public']['Tables']['friends']['Row']['status'];
+type FriendRow = {
+  id: string;
+  requester_id: string;
+  target_id: string;
+  status: string;
+  starred: boolean;
+  created_at: string;
+};
+type ProfileRow = {
+  id: string;
+  name: string | null;
+  username: string | null;
+  avatar_url: string | null;
+  bio: string | null;
+  followers: number | null;
+  following: number | null;
+  is_online: boolean | null;
+  joined_at: string | null;
+};
+type FriendStatus = 'pending' | 'accepted' | 'declined' | 'blocked';
 
 export const useMyContacts = () => useQuery<Contact[]>({
   queryKey: ['friends', 'contacts'],
@@ -31,7 +47,7 @@ export const useMyContacts = () => useQuery<Contact[]>({
       `)
       .or(`status.eq.accepted,requester_id.eq.${user.id}`)
       .order('created_at', { ascending: false });
-    
+
     if (error) throw error;
 
     return (acceptedFriends as (FriendRow & { target: ProfileRow })[])?.map((f) => ({
@@ -77,7 +93,7 @@ export const useFriendRequests = () => useQuery({
       .eq('target_id', user.id)
       .eq('status', 'pending')
       .order('created_at', { ascending: false });
-    
+
     if (error) throw error;
     return (data as (FriendRow & { from_user: ProfileRow })[]) || [];
   },
@@ -174,3 +190,85 @@ export const useToggleFriendStarred = () => {
     },
   });
 };
+
+export const useBlockFriend = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (friendId: string) => {
+      const { error } = await supabase
+        .from('friends')
+        .update({ status: 'blocked' as FriendStatus })
+        .eq('id', friendId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['friends'] });
+    },
+  });
+};
+
+export const useDeleteFriend = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (friendId: string) => {
+      const { error } = await supabase
+        .from('friends')
+        .delete()
+        .eq('id', friendId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['friends'] });
+    },
+  });
+};
+
+export const useBlockedContacts = () => useQuery<Contact[]>({
+  queryKey: ['friends', 'blocked'],
+  queryFn: async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return [];
+
+    const { data: blockedFriends, error } = await supabase
+      .from('friends')
+      .select(`
+        *,
+        target:target_id (
+          id,
+          name,
+          username,
+          avatar_url,
+          bio,
+          followers,
+          following,
+          is_online,
+          joined_at
+        )
+      `)
+      .or(`status.eq.blocked,requester_id.eq.${user.id}`)
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+
+    return (blockedFriends as (FriendRow & { target: ProfileRow })[])?.map((f) => ({
+      id: f.id,
+      user: {
+        id: f.target.id,
+        name: f.target.name,
+        username: f.target.username || '',
+        avatar: f.target.avatar_url || 'https://source.boringavatars.com/beam/120/u1',
+        bio: f.target.bio || '',
+        followers: f.target.followers || 0,
+        following: f.target.following || 0,
+        isOnline: f.target.is_online || false,
+        joinedAt: f.target.joined_at || '',
+      },
+      nickname: '',
+      region: 'Unknown',
+      isFavorite: f.starred || false,
+      friendSince: f.created_at || '',
+      moments: '',
+    })) || [];
+  },
+});
+

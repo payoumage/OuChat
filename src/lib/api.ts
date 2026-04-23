@@ -6,8 +6,14 @@ import { toast } from 'sonner';
 type ConvRow = Database['public']['Tables']['conversations']['Row'];
 type MsgRow = Database['public']['Tables']['messages']['Row'];
 type PostRow = Database['public']['Tables']['posts']['Row'];
+type ProfileRow = Database['public']['Tables']['profiles']['Row'];
 
-import { POSTS, CONVERSATIONS, MESSAGES, CONTACTS, GROUPS, NOTIFICATIONS, STORIES, WALLET_BALANCES, TRANSACTIONS } from '@/constants/mockData';
+// Message row with optional profiles relationship
+type MsgRowWithProfile = MsgRow & {
+  profiles?: ProfileRow | null;
+};
+
+import { POSTS, CONVERSATIONS, MESSAGES, CONTACTS, GROUPS, NOTIFICATIONS, STORIES, WALLET_BALANCES_ARRAY, TRANSACTIONS } from '@/constants/mockData';
 import { Post, Conversation, Message, Contact, Group, Notification, Story, WalletBalance, Transaction } from '@/types';
 
 const API_DELAY = 500;
@@ -57,21 +63,21 @@ export const fetchMessages = async (convoId: string, cursor?: string, limit: num
     .eq('conversation_id', convoId)
     .order('created_at', { ascending: false }) // Fetch latest first for pagination
     .limit(limit);
-    
+
   if (cursor) {
     query = query.lt('created_at', cursor);
   }
 
   const { data, error } = await query;
-    
+
   if (error) {
     console.error('Error fetching messages:', error);
     await new Promise(r => setTimeout(r, API_DELAY));
     return MESSAGES[convoId] || [];
   }
 
-  const messages = data?.map((row) => {
-    const profile = row.profiles as Database['public']['Tables']['profiles']['Row'] | null;
+  const messages = data?.map((row: MsgRowWithProfile) => {
+    const profile = row.profiles as ProfileRow | null;
     return {
       id: row.id,
       senderId: row.user_id,
@@ -85,11 +91,15 @@ export const fetchMessages = async (convoId: string, cursor?: string, limit: num
       isPinned: row.is_pinned || false,
       pinnedAt: row.pinned_at || undefined,
       pinnedBy: row.pinned_by || undefined,
+      threadId: row.thread_id,
+      parentId: row.parent_id,
       replyTo: undefined,
       reactions: (row.reactions as Record<string, string[]>) || {},
       createdAt: row.created_at,
       updatedAt: row.updated_at || undefined,
       read: row.status === 'read',
+      miniAppId: row.mini_app_id,
+      miniAppData: row.mini_app_data as Record<string, string | number | boolean | null | object | string[]>,
       isDeleted: row.is_deleted || false,
       sender: profile ? {
         name: profile.name,
@@ -114,17 +124,21 @@ export const sendMessage = async (variables: [string, Partial<Message>]): Promis
       reply_to_id: message.replyTo?.id ?? null,
       reactions: {},
       media_url: message.mediaUrl,
+      mini_app_id: message.miniAppId,
+      mini_app_data: message.miniAppData as Json,
     })
     .select()
     .single();
   if (error) throw error;
-  return { 
-    ...data, 
-    senderId: 'u1', 
+  return {
+    ...data,
+    senderId: 'u1',
     receiverId: 'u2',
     status: (data.status as Message['status']) || 'sent',
     read: data.status === 'read',
     reactions: (data.reactions as Record<string, string[]>) || {},
+    miniAppId: data.mini_app_id,
+    miniAppData: data.mini_app_data as Record<string, string | number | boolean | null | object | string[]>,
   } as Message;
 };
 
@@ -165,7 +179,7 @@ export const pinMessage = async (conversationId: string, messageId: string) => {
       pinned_by: 'u1',
     })
     .eq('id', messageId);
-  
+
   if (error) throw error;
 
   // Update conversation's pinnedMessageIds if we want to track it there too
@@ -174,7 +188,7 @@ export const pinMessage = async (conversationId: string, messageId: string) => {
     .select('pinned_message_ids')
     .eq('id', conversationId)
     .single();
-  
+
   const currentPinned = convo?.pinned_message_ids || [];
   if (!currentPinned.includes(messageId)) {
     await supabase
@@ -199,7 +213,7 @@ export const unpinMessage = async (messageId: string) => {
       pinned_by: null,
     })
     .eq('id', messageId);
-  
+
   if (error) throw error;
 
   if (msg?.conversation_id) {
@@ -208,13 +222,80 @@ export const unpinMessage = async (messageId: string) => {
       .select('pinned_message_ids')
       .eq('id', msg.conversation_id)
       .single();
-    
+
     const currentPinned = convo?.pinned_message_ids || [];
     await supabase
       .from('conversations')
       .update({ pinned_message_ids: currentPinned.filter((id: string) => id !== messageId) })
       .eq('id', msg.conversation_id);
   }
+};
+
+// Search messages in conversation (full-text)
+export const searchMessages = async (convoId: string, query: string): Promise<Message[]> => {
+  const { data, error } = await supabase
+    .from('messages')
+    .select('*, profiles:user_id(*)')
+    .eq('conversation_id', convoId)
+    .ilike('content', `%${query}%`)
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (error) throw error;
+
+  return (data as unknown as MsgRowWithProfile[])?.map((row: MsgRowWithProfile) => ({
+    id: row.id,
+    senderId: row.user_id,
+    receiverId: 'u1',
+    content: row.content,
+    type: (row.type as Message['type']) || 'text',
+    mediaUrl: row.media_url || undefined,
+    status: (row.status as Message['status']) || 'sent',
+    deliveredAt: row.delivered_at || undefined,
+    readAt: row.read_at || undefined,
+    isPinned: row.is_pinned || false,
+    pinnedAt: row.pinned_at || undefined,
+    pinnedBy: row.pinned_by || undefined,
+    threadId: row.thread_id,
+    parentId: row.parent_id,
+    reactions: (row.reactions as Record<string, string[]>) || {},
+    createdAt: row.created_at,
+    updatedAt: row.updated_at || undefined,
+    read: row.status === 'read',
+    isDeleted: row.is_deleted || false,
+    sender: row.profiles ? {
+      name: row.profiles.name || 'Unknown',
+      avatar: row.profiles.avatar_url || '/placeholder.svg'
+    } : undefined
+  })) || [];
+};
+
+// Forward message to another conversation
+export const forwardMessage = async (messageId: string, targetConvoId: string): Promise<Message> => {
+  const { data: originalMsg } = await supabase
+    .from('messages')
+    .select('*')
+    .eq('id', messageId)
+    .single();
+  if (!originalMsg) throw new Error('Message not found');
+
+  const { data, error } = await supabase
+    .from('messages')
+    .insert({
+      conversation_id: targetConvoId,
+      user_id: 'u1',
+      content: `Forwarded: ${originalMsg.content.substring(0, 100)}${originalMsg.content.length > 100 ? '...' : ''}`,
+      type: originalMsg.type || 'text',
+      status: 'sent',
+      reactions: {},
+      media_url: originalMsg.media_url,
+      reply_to_id: originalMsg.reply_to_id,
+      thread_id: originalMsg.thread_id,
+      parent_id: originalMsg.parent_id,
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return data as unknown as Message;
 };
 
 export const getPinnedMessages = async (conversationId: string): Promise<Message[]> => {
@@ -225,7 +306,7 @@ export const getPinnedMessages = async (conversationId: string): Promise<Message
     .eq('is_pinned', true)
     .order('pinned_at', { ascending: false });
   if (error) throw error;
-  
+
   return data?.map((row: MsgRow) => ({
     id: row.id,
     senderId: row.user_id,
@@ -270,7 +351,7 @@ export const createConversation = async (participantId: string): Promise<Convers
     .single();
   if (error) throw error;
   if (!data) throw new Error('Failed to create conversation');
-  
+
   return {
     id: data.id,
     isGroup: false,
@@ -323,16 +404,16 @@ export const addGroupMember = async (conversationId: string, userId: string) => 
     .select('participants')
     .eq('id', conversationId)
     .single();
-  
+
   if (!convo) return;
-  
+
   const newParticipants = Array.from(new Set([...convo.participants, userId]));
-  
+
   const { error } = await supabase
     .from('conversations')
     .update({ participants: newParticipants, updated_at: new Date().toISOString() })
     .eq('id', conversationId);
-  
+
   if (error) throw error;
 };
 
@@ -342,16 +423,16 @@ export const removeGroupMember = async (conversationId: string, userId: string) 
     .select('participants')
     .eq('id', conversationId)
     .single();
-  
+
   if (!convo) return;
-  
+
   const newParticipants = convo.participants.filter((id: string) => id !== userId);
-  
+
   const { error } = await supabase
     .from('conversations')
     .update({ participants: newParticipants, updated_at: new Date().toISOString() })
     .eq('id', conversationId);
-  
+
   if (error) throw error;
 };
 
@@ -365,7 +446,7 @@ export const updateGroupInfo = async (conversationId: string, updates: { name?: 
       updated_at: new Date().toISOString(),
     })
     .eq('id', conversationId);
-  
+
   if (error) throw error;
 };
 
@@ -436,26 +517,26 @@ export const addReaction = async (messageId: string, emoji: string) => {
     .select('reactions')
     .eq('id', messageId)
     .single();
-  
+
   if (fetchError) throw fetchError;
-  
+
   const currentReactions = (message?.reactions as Record<string, string[]>) || {};
-  
+
   // Remove user ID from all emoji lists to avoid duplicate reactions by same user
   const newReactions = { ...currentReactions };
   Object.keys(newReactions).forEach(e => {
     newReactions[e] = newReactions[e].filter(u => u !== 'u1');
   });
-  
+
   // Add user ID to the selected emoji list
   if (!newReactions[emoji]) newReactions[emoji] = [];
   newReactions[emoji].push('u1');
-  
+
   const { error: updateError } = await supabase
     .from('messages')
     .update({ reactions: newReactions as unknown as Json })
     .eq('id', messageId);
-    
+
   if (updateError) throw updateError;
 };
 
@@ -479,7 +560,7 @@ export const useMessages = (convoId: string) => {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => {
       if (lastPage.length < 20) return undefined;
-      return lastPage[0].createdAt; // The oldest message in the current batch
+      return lastPage[lastPage.length - 1]?.createdAt;
     },
     enabled: !!convoId,
   });
@@ -522,6 +603,43 @@ export const useCreateConversation = () => {
   });
 };
 
+const OFFLINE_QUEUE_KEY = 'ouchat_offline_queue';
+
+const addToOfflineQueue = (mutation: { type: string; variables: unknown }) => {
+  const queue = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+  queue.push({ ...mutation, id: Date.now() });
+  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+};
+
+export const processOfflineQueue = async () => {
+  const queue = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+  if (queue.length === 0) return;
+
+  toast.info(`Processing ${queue.length} offline messages...`);
+
+  const remainingQueue = [];
+  for (const item of queue) {
+    try {
+      if (item.type === 'send_message') {
+        await sendMessage(item.variables);
+      }
+      // Add more mutation types as needed
+    } catch (error) {
+      remainingQueue.push(item);
+    }
+  }
+
+  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(remainingQueue));
+  if (remainingQueue.length === 0) {
+    toast.success('Offline queue cleared!');
+    queryClient.invalidateQueries({ queryKey: ['messages'] });
+  }
+};
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', processOfflineQueue);
+}
+
 export const useSendMessage = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -529,29 +647,48 @@ export const useSendMessage = () => {
     onMutate: async (variables) => {
       const [convoId] = variables as [string, Partial<Message>];
       await queryClient.cancelQueries({ queryKey: ['messages', convoId] });
-      const previous = queryClient.getQueryData<Message[]>(['messages', convoId]);
-      const optimistic = { 
-        ...variables[1], 
+      const previous = queryClient.getQueryData<{ pages: Message[][]; pageParams: unknown[] }>(['messages', convoId]);
+
+      const optimistic = {
+        ...variables[1],
         id: `opt_${Date.now()}`,
         senderId: 'u1',
-        receiverId: 'u2', // Fallback
+        receiverId: 'u2',
         status: 'sending',
         createdAt: new Date().toISOString(),
         read: false,
       } as Message;
-      queryClient.setQueryData<Message[]>(['messages', convoId], (old) => [...(old || []), optimistic]);
+
+      queryClient.setQueryData<{ pages: Message[][]; pageParams: unknown[] }>(['messages', convoId], (old) => {
+        if (!old) return { pages: [[optimistic]], pageParams: [undefined] };
+        const newPages = [...old.pages];
+        newPages[0] = [...newPages[0], optimistic];
+        return { ...old, pages: newPages };
+      });
+
       return { previous, convoId };
     },
-    onSuccess: (newMsg, variables) => {
-      const [convoId] = variables as [string, Partial<Message>];
+    onSuccess: (newMsg, variables, context) => {
+      const { convoId } = context as { convoId: string };
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
-      queryClient.setQueryData(['messages', convoId], (old: Message[]) => 
-        old?.map(m => m.id.startsWith('opt_') ? newMsg : m) || [newMsg]
-      );
+      queryClient.setQueryData<{ pages: Message[][]; pageParams: unknown[] }>(['messages', convoId], (old) => {
+        if (!old) return { pages: [[newMsg]], pageParams: [undefined] };
+        const newPages = old.pages.map((page: Message[]) =>
+          page.map(m => m.id.startsWith('opt_') ? newMsg : m)
+        );
+        return { ...old, pages: newPages };
+      });
     },
     onError: (err, variables, context) => {
-      const [convoId] = variables as [string, Partial<Message>];
-      queryClient.setQueryData(['messages', convoId], context?.previous);
+      const { convoId, previous } = context as { convoId: string; previous: { pages: Message[][]; pageParams: unknown[] } };
+      queryClient.setQueryData(['messages', convoId], previous);
+
+      if (!navigator.onLine) {
+        addToOfflineQueue({ type: 'send_message', variables });
+        toast.info('Message added to offline queue');
+      } else {
+        toast.error('Failed to send message');
+      }
     },
   });
 };
@@ -565,9 +702,9 @@ export const usePosts = () => useQuery<Post[]>({
     return data.map((row: PostRow) => ({
       id: row.id,
       authorId: row.user_id,
-      author: { 
+      author: {
         id: row.user_id,
-        name: row.user_id === 'u1' ? 'You' : 'User', 
+        name: row.user_id === 'u1' ? 'You' : 'User',
         username: row.user_id === 'u1' ? 'you' : 'user',
         avatar: '/placeholder.svg',
         bio: '',
@@ -600,12 +737,12 @@ export const useCreatePost = () => {
         shares: 0,
       }).select().single();
       if (error) throw error;
-      return { 
+      return {
         id: data!.id,
         authorId: 'u1',
-        author: { 
+        author: {
           id: 'u1',
-          name: 'You', 
+          name: 'You',
           username: 'you',
           avatar: '/placeholder.svg',
           bio: '',
@@ -628,19 +765,56 @@ export const useCreatePost = () => {
   });
 };
 
-export const useTogglePostLike = () => useMutation({
-  mutationFn: async (postId: string) => {
-    await new Promise(r => setTimeout(r, 200));
-    return POSTS.find(p => p.id === postId) || POSTS[0];
-  },
-});
+export const useTogglePostLike = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (postId: string) => {
+      const { data: post } = await supabase.from('posts').select('*').eq('id', postId).single();
+      if (!post) throw new Error('Post not found');
+      const currentLikedBy = post.liked_by as string[] || [];
+      const isLiked = currentLikedBy.includes('u1');
+      const newLikes = isLiked ? post.likes - 1 : post.likes + 1;
+      const newLikedBy = isLiked
+        ? currentLikedBy.filter(id => id !== 'u1')
+        : [...currentLikedBy, 'u1'];
+      const { data: updatedPost } = await supabase
+        .from('posts')
+        .update({ likes: newLikes, liked_by: newLikedBy })
+        .eq('id', postId)
+        .select()
+        .single();
+      return updatedPost as PostRow;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['posts'] });
+    },
+  });
+};
 
-export const useAddComment = () => useMutation({
-  mutationFn: async ([postId, comment]: [string, Partial<Message>]) => {
-    await new Promise(r => setTimeout(r, 300));
-    return { ...comment, id: `c_${Date.now()}` } as Message;
-  },
-});
+export const useAddComment = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ([postId, comment]: [string, Partial<Message>]) => {
+      const { data, error } = await supabase
+        .from('posts_comments')
+        .insert({
+          post_id: postId,
+          user_id: 'u1',
+          content: comment.content,
+          type: comment.type || 'text',
+        })
+        .select()
+        .single();
+      if (error) throw error;
+      // Update post comment_count
+      await supabase.rpc('increment_post_comments', { postid: postId });
+      return data as unknown as Message;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['posts'] });
+    },
+  });
+};
 
 export const useStories = () => useQuery<Story[]>({
   queryKey: ['stories'],
@@ -649,7 +823,7 @@ export const useStories = () => useQuery<Story[]>({
 
 export const useWallet = () => useQuery<{ balances: WalletBalance[]; transactions: Transaction[] }>({
   queryKey: ['wallet'],
-  queryFn: () => ({ balances: WALLET_BALANCES, transactions: TRANSACTIONS }),
+  queryFn: () => ({ balances: WALLET_BALANCES_ARRAY, transactions: TRANSACTIONS }),
 });
 
 export const useContacts = () => useQuery<Contact[]>({
@@ -667,11 +841,11 @@ export const useNotifications = () => useQuery<Notification[]>({
 export const subscribeToMessages = (conversationId: string, callback: (payload: { eventType: string; new: Message; old: Message }) => void) => {
   return supabase
     .channel(`messages:${conversationId}`)
-    .on('postgres_changes', { 
-      event: '*', 
-      schema: 'public', 
-      table: 'messages', 
-      filter: `conversation_id=eq.${conversationId}` 
+    .on('postgres_changes', {
+      event: '*',
+      schema: 'public',
+      table: 'messages',
+      filter: `conversation_id=eq.${conversationId}`
     }, (payload) => {
       callback(payload as unknown as { eventType: string; new: Message; old: Message });
     })

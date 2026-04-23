@@ -64,6 +64,8 @@ export interface Message {
   isPinned?: boolean;
   pinnedAt?: string;
   pinnedBy?: string;
+  threadId?: string;
+  parentId?: string;
   createdAt: string;
   updatedAt?: string;
   read: boolean;
@@ -164,7 +166,7 @@ export interface DiscoverEvent {
   image: string;
 }
 
-export type MessageType = 'text' | 'image' | 'voice' | 'redpacket' | 'payment' | 'sticker' | 'miniapp';
+export type MessageType = 'text' | 'image' | 'voice' | 'video' | 'file' | 'redpacket' | 'payment' | 'sticker' | 'miniapp';
 
 export interface Contact {
   id: string;

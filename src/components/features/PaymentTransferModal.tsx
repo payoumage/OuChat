@@ -2,15 +2,23 @@ import React, { useState } from 'react';
 import { X, Send, DollarSign, Users, ArrowRightLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { WalletBalance, Transaction, Currency } from '@/types';
-import { WALLET_BALANCES } from '@/constants/mockData';
+import { WALLET_BALANCES_ARRAY } from '@/constants/mockData';
 
 interface PaymentTransferModalProps {
   onClose: () => void;
   onSend: (transaction: Partial<Transaction>) => void;
   balances: WalletBalance[];
+  miniAppId?: string;
+  miniAppData?: Record<string, string | number | boolean | null | object | string[]>;
 }
 
-export default function PaymentTransferModal({ onClose, onSend, balances = WALLET_BALANCES }: PaymentTransferModalProps) {
+export default function PaymentTransferModal({
+  onClose,
+  onSend,
+  balances = WALLET_BALANCES_ARRAY,
+  miniAppId,
+  miniAppData
+}: PaymentTransferModalProps) {
   const [mode, setMode] = useState<'send' | 'request'>('send');
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
@@ -25,10 +33,17 @@ export default function PaymentTransferModal({ onClose, onSend, balances = WALLE
     return acc;
   }, 0);
 
+  const currentBalance = balances.find(b => b.currency === currency)?.amount || 0;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!recipient || !amount || parseFloat(amount) <= 0) {
       toast.error('Please fill all fields correctly');
+      return;
+    }
+
+    if (mode === 'send' && parseFloat(amount) > currentBalance) {
+      toast.error(`Insufficient balance in ${currency}`);
       return;
     }
 
@@ -39,6 +54,8 @@ export default function PaymentTransferModal({ onClose, onSend, balances = WALLE
       description: note || `Sent via OuChat`,
       status: 'completed',
       createdAt: new Date().toISOString(),
+      miniAppId,
+      miniAppData,
     };
 
     onSend(transaction);
@@ -95,6 +112,9 @@ export default function PaymentTransferModal({ onClose, onSend, balances = WALLE
           <div className="text-center">
             <p className="text-2xl font-bold text-foreground">${totalUSD.toFixed(2)} USD</p>
             <p className="text-xs text-muted-foreground">Available across all wallets</p>
+            <p className="text-sm font-medium text-primary mt-1">
+              {currency} Balance: {currency === 'BDT' ? '৳' : currency === 'USD' ? '$' : '¥'}{currentBalance.toLocaleString()}
+            </p>
           </div>
 
           {/* Quick Contacts */}
@@ -125,7 +145,18 @@ export default function PaymentTransferModal({ onClose, onSend, balances = WALLE
 
           {/* Amount */}
           <div className="space-y-2">
-            <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Amount</label>
+            <div className="flex justify-between items-center">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Amount</label>
+              {mode === 'send' && (
+                <button
+                  type="button"
+                  onClick={() => setAmount(currentBalance.toString())}
+                  className="text-[10px] font-bold text-primary hover:underline uppercase"
+                >
+                  Use Max
+                </button>
+              )}
+            </div>
             <div className="flex gap-2">
               <input
                 type="number"
@@ -141,9 +172,9 @@ export default function PaymentTransferModal({ onClose, onSend, balances = WALLE
                 className="bg-secondary border border-border/50 rounded-xl px-4 py-3 text-lg font-mono text-foreground focus:border-primary/50 transition-colors"
                 aria-label="Currency selection"
               >
-                <option>BDT</option>
-                <option>USD</option>
-                <option>CNY</option>
+                <option value="BDT">BDT</option>
+                <option value="USD">USD</option>
+                <option value="CNY">CNY</option>
               </select>
             </div>
           </div>

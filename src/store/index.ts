@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { POSTS, WALLET_BALANCES, TRANSACTIONS, CONTACTS, CONVERSATIONS, MESSAGES, GROUPS, STORIES, NOTIFICATIONS } from '@/constants/mockData';
+import { POSTS, WALLET_BALANCES_ARRAY as WALLET_BALANCES, TRANSACTIONS, CONTACTS, CONVERSATIONS, MESSAGES, GROUPS, STORIES, NOTIFICATIONS } from '@/constants/mockData';
 import { Post, WalletBalance, Transaction, Contact, Conversation, Message, Group, Story, Notification } from '@/types';
 
 interface AppState {
@@ -9,29 +9,29 @@ interface AppState {
   addPost: (post: Post) => void;
   togglePostLike: (postId: string) => void;
   addComment: (postId: string, comment: Message) => void;
-  
+
   // Wallet
   balances: WalletBalance[];
   transactions: Transaction[];
   updateBalance: (currency: string, currentAmount: number, delta: number) => void;
   addTransaction: (tx: Transaction) => void;
-  
+
   // Contacts
   contacts: Contact[];
   toggleFavorite: (id: string) => void;
-  
+
   // Chat
   conversations: Conversation[];
   messages: Record<string, Message[]>;
   sendMessage: (convoId: string, msg: Message) => void;
-  
+
   // Groups
   groups: Group[];
   toggleJoinGroup: (id: string) => void;
-  
+
   // Stories
   stories: Story[];
-  
+
   // Notifications
   notifications: Notification[];
   addNotification: (notif: Notification) => void;
@@ -59,19 +59,19 @@ export const useAppStore = create<AppState>()(
           commentCount: (p.comments?.length || 0) + 1
         } : p)
       })),
-      
-      balances: WALLET_BALANCES,
+
+      balances: WALLET_BALANCES_ARRAY,
       transactions: TRANSACTIONS,
       updateBalance: (currency, currentAmount, delta) => set((state) => ({
         balances: state.balances.map(b => b.currency === currency ? { ...b, amount: currentAmount + delta } : b)
       })),
       addTransaction: (tx) => set((state) => ({ transactions: [tx, ...state.transactions] })),
-      
+
       contacts: CONTACTS,
       toggleFavorite: (id) => set((state) => ({
         contacts: state.contacts.map(c => c.id === id ? { ...c, isFavorite: !c.isFavorite } : c)
       })),
-      
+
       conversations: CONVERSATIONS,
       messages: MESSAGES,
       sendMessage: (convoId, msg) => set((state) => ({
@@ -80,18 +80,18 @@ export const useAppStore = create<AppState>()(
           [convoId]: [...(state.messages[convoId] || []), msg]
         }
       })),
-      
+
       groups: GROUPS,
       toggleJoinGroup: (id) => set((state) => ({
-        groups: state.groups.map(g => g.id === id ? { 
-          ...g, 
-          isJoined: !g.isJoined, 
-          memberCount: g.isJoined ? g.memberCount - 1 : g.memberCount + 1 
+        groups: state.groups.map(g => g.id === id ? {
+          ...g,
+          isJoined: !g.isJoined,
+          memberCount: g.isJoined ? g.memberCount - 1 : g.memberCount + 1
         } : g)
       })),
-      
+
       stories: STORIES,
-      
+
       notifications: NOTIFICATIONS,
       addNotification: (notif) => set((state) => ({ notifications: [notif, ...state.notifications] })),
       markNotificationRead: (id) => set((state) => ({
@@ -103,9 +103,9 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: 'socialpay-storage',
-      partialize: (state) => ({ 
-        posts: state.posts, 
-        balances: state.balances, 
+      partialize: (state) => ({
+        posts: state.posts,
+        balances: state.balances,
         transactions: state.transactions,
         contacts: state.contacts,
         conversations: state.conversations,

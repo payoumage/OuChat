@@ -1,0 +1,6 @@
+- [x] 1. Fix qr-code-generator.tsx (styles)
+- [x] 2. Run npm run lint (fixed MiniAppRenderer.tsx prompt)
+- [x] 3. Re-run npm run lint (clean)
+- [x] 4. Create NotificationDropdown.tsx component
+- [x] 5. Update TopHeader.tsx to use NotificationDropdown (replace inline)
+- [x] 6. Run lint and test

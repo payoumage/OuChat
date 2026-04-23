@@ -1,4 +1,3 @@
-import { useState, useEffect, useMemo } from 'react';
 import { CURRENT_USER } from '@/constants/mockData';
 import { Contact, FriendRequest } from '@/types';
 import {
@@ -16,12 +15,15 @@ import { Skeleton } from '@/components/ui/skeleton';
 import {
   useMyContacts,
   useFriendRequests,
+  useBlockedContacts,
   useSendFriendRequest,
   useAcceptFriend,
   useDeclineFriend,
   useToggleFriendStarred,
 } from '@/lib/useContacts';
-import type { FriendRow, ProfileRow } from '@/types/supabase-updated';
+import ContactDetailModal from '@/components/features/ContactDetailModal';
+import ContactRow from '@/components/features/ContactRow';
+import { useState, useEffect, useMemo } from 'react';
 
 const ContactsPage = () => {
   const navigate = useNavigate();
@@ -63,18 +65,19 @@ const ContactsPage = () => {
 
   const { data: contacts = [], isLoading: contactsLoading } = useMyContacts();
   const { data: rawRequests = [], isLoading: requestsLoading } = useFriendRequests();
+  const { data: blockedContacts = [], isLoading: blockedLoading } = useBlockedContacts();
   const sendFriendRequest = useSendFriendRequest();
   const acceptFriend = useAcceptFriend();
   const declineFriend = useDeclineFriend();
   const toggleFriendStarred = useToggleFriendStarred();
 
-  const pendingRequests: FriendRequest[] = (rawRequests as (FriendRow & { from_user: ProfileRow })[]).map((r) => ({
+  const pendingRequests: FriendRequest[] = rawRequests.map((r) => ({
     id: r.id,
     from: {
       id: r.from_user.id,
       name: r.from_user.name || '',
       username: r.from_user.username || '',
-      avatar: r.from_user.avatar_url || 'https://source.boringavatars.com/beam/120/u1',
+      avatar: r.from_user.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${r.from_user.id}`,
       bio: r.from_user.bio || '',
       followers: r.from_user.followers || 0,
       following: r.from_user.following || 0,
@@ -135,164 +138,13 @@ const ContactsPage = () => {
   });
   const sortedLetters = Object.keys(grouped).sort();
 
-  // Contact Detail Modal
-  if (selectedContact) {
-    const c = selectedContact;
-    return (
-      <div className="fixed inset-0 z-50 flex flex-col" style={{ background: 'hsl(220, 30%, 7%)' }}>
-        {selectedMomentUrl && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setSelectedMomentUrl(null)}>
-            <div className="glass rounded-3xl w-full max-w-lg overflow-hidden" onClick={e => e.stopPropagation()}>
-            <img 
-              src={selectedMomentUrl} 
-              alt="Moment" 
-              className="w-full h-full object-cover max-h-[80vh]" 
-              referrerPolicy="no-referrer"
-            />
-            <div className="p-4 text-left">
-                <p className="text-sm font-semibold text-foreground">Moment preview</p>
-                <p className="text-xs text-muted-foreground mt-1">Tap anywhere to close</p>
-              </div>
-            </div>
-          </div>
-        )}
-        <div className="relative h-56 flex-shrink-0">
-          {c.moments ? (
-            <img 
-              src={c.moments} 
-              alt="moments" 
-              className="w-full h-full object-cover" 
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div className="w-full h-full" style={{ background: 'linear-gradient(135deg, hsl(142,60%,15%), hsl(200,60%,15%))' }} />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-[hsl(220,30%,7%)] to-transparent" />
-          <button
-            onClick={() => setSelectedContact(null)}
-            title="Close"
-            className="absolute top-4 left-4 w-10 h-10 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center text-white"
-          >
-            <X size={18} />
-          </button>
-          <div className="absolute bottom-4 left-4 flex items-end gap-3">
-            <div className="relative">
-              <img 
-                src={c.user.avatar} 
-                alt={c.user.name} 
-                className="w-20 h-20 rounded-2xl border-3 border-background object-cover shadow-xl" 
-                referrerPolicy="no-referrer"
-              />
-              {c.user.isOnline && (
-                <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-green-500 border-2 border-background" />
-              )}
-            </div>
-            <div className="pb-1">
-              <h2 className="text-xl font-bold text-white">{c.nickname || c.user.name}</h2>
-              {c.nickname && <p className="text-xs text-white/60">{c.user.name}</p>}
-              <p className="text-xs text-white/60">{c.user.username}</p>
-            </div>
-          </div>
-        </div>
 
-        <div className="flex-1 overflow-y-auto">
-          <div className="px-4 py-4 space-y-4">
-            {c.user.bio && (
-              <div className="glass rounded-2xl p-4">
-                <p className="text-sm text-foreground/80 leading-relaxed">{c.user.bio}</p>
-              </div>
-            )}
-
-            <div className="glass rounded-2xl divide-y divide-border/50">
-              <div className="flex items-center gap-3 px-4 py-3">
-                <MapPin size={15} className="text-muted-foreground flex-shrink-0" />
-                <span className="text-sm text-foreground">{c.region}</span>
-              </div>
-              <div className="flex items-center gap-3 px-4 py-3">
-                <Users size={15} className="text-muted-foreground flex-shrink-0" />
-                <span className="text-sm text-foreground">{c.user.followers.toLocaleString()} followers</span>
-              </div>
-              <div className="flex items-center gap-3 px-4 py-3">
-                <Bookmark size={15} className="text-muted-foreground flex-shrink-0" />
-                <span className="text-sm text-foreground">Friends since {new Date(c.friendSince).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</span>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <button
-                onClick={() => navigate('/chat', { state: { userId: c.user.id, name: c.user.name } })}
-                className="flex flex-col items-center gap-2 p-4 glass rounded-2xl hover:bg-secondary/60 transition-colors"
-              >
-                <div className="w-11 h-11 rounded-2xl gradient-green flex items-center justify-center">
-                  <MessageCircle size={18} className="text-white" />
-                </div>
-                <span className="text-xs font-medium text-foreground">Message</span>
-              </button>
-              <button
-                onClick={() => toast.success(`Calling ${c.user.name}...`)}
-                className="flex flex-col items-center gap-2 p-4 glass rounded-2xl hover:bg-secondary/60 transition-colors"
-              >
-                <div className="w-11 h-11 rounded-2xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center">
-                  <Phone size={18} className="text-blue-400" />
-                </div>
-                <span className="text-xs font-medium text-foreground">Call</span>
-              </button>
-              <button
-                onClick={() => toast.success(`Starting video call with ${c.user.name}...`)}
-                className="flex flex-col items-center gap-2 p-4 glass rounded-2xl hover:bg-secondary/60 transition-colors"
-              >
-                <div className="w-11 h-11 rounded-2xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center">
-                  <Video size={18} className="text-purple-400" />
-                </div>
-                <span className="text-xs font-medium text-foreground">Video</span>
-              </button>
-            </div>
-
-            <div className="glass rounded-2xl divide-y divide-border/50">
-              <button
-                onClick={() => toggleFavorite(c.id)}
-                className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-secondary/40 transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <Star size={15} className={c.isFavorite ? 'text-yellow-400 fill-yellow-400' : 'text-muted-foreground'} />
-                  <span className="text-sm text-foreground">Starred Contact</span>
-                </div>
-                <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${c.isFavorite ? 'border-green-500 bg-green-500' : 'border-border'}`}>
-                  {c.isFavorite && <Check size={11} className="text-white" />}
-                </div>
-              </button>
-              <button
-                onClick={() => c.moments ? setSelectedMomentUrl(c.moments) : toast.info('No moments available')}
-                className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-secondary/40 transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <QrCode size={15} className="text-muted-foreground" />
-                  <span className="text-sm text-foreground">View Moments</span>
-                </div>
-                <ChevronRight size={14} className="text-muted-foreground" />
-              </button>
-              <button
-                onClick={() => toast.info('Contact settings available soon')}
-                className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-secondary/40 transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <Settings2 size={15} className="text-muted-foreground" />
-                  <span className="text-sm text-foreground">Contact Settings</span>
-                </div>
-                <ChevronRight size={14} className="text-muted-foreground" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   if (showAddMenu) {
     return (
       <div className="fixed inset-0 z-50 flex flex-col bg-background">
         <div className="flex items-center gap-3 px-4 py-3 border-b border-border">
-          <button onClick={() => setShowAddMenu(false)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground">
+          <button title="Close Add Menu" onClick={() => setShowAddMenu(false)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground">
             <ArrowLeft size={16} />
           </button>
           <h2 className="text-sm font-bold text-foreground">Add Contacts</h2>
@@ -367,10 +219,10 @@ const ContactsPage = () => {
         </div>
         <div className="flex-1 flex flex-col items-center justify-center px-8 text-center space-y-8">
           <div className="glass-light p-8 rounded-[40px] space-y-6 w-full max-w-xs border border-white/20">
-            <img 
-              src={CURRENT_USER.avatar} 
-              alt={CURRENT_USER.name} 
-              className="w-20 h-20 rounded-2xl mx-auto border-2 border-white/20 shadow-xl" 
+            <img
+              src={CURRENT_USER.avatar}
+              alt={CURRENT_USER.name}
+              className="w-20 h-20 rounded-2xl mx-auto border-2 border-white/20 shadow-xl"
               referrerPolicy="no-referrer"
             />
             <div className="space-y-1">
@@ -379,7 +231,7 @@ const ContactsPage = () => {
             </div>
             <div className="bg-white rounded-3xl p-5 mx-auto w-52 h-52 flex items-center justify-center shadow-inner">
               <QRCodeGenerator
-                data={`BEGIN:VCARD\nVERSION:3.0\nFN:${CURRENT_USER.name}\nNICKNAME:${CURRENT_USER.username.replace('@','')}\nNOTE:${CURRENT_USER.bio}\nEND:VCARD`}
+                data={`BEGIN:VCARD\nVERSION:3.0\nFN:${CURRENT_USER.name}\nNICKNAME:${CURRENT_USER.username.replace('@', '')}\nNOTE:${CURRENT_USER.bio}\nEND:VCARD`}
                 size={180}
               />
             </div>
@@ -441,8 +293,19 @@ const ContactsPage = () => {
         />
       </div>
 
+      {selectedContact && (
+        <ContactDetailModal
+          isOpen={true}
+          contact={selectedContact}
+          onClose={() => setSelectedContact(null)}
+          onToggleFavorite={toggleFavorite}
+          selectedMomentUrl={selectedMomentUrl}
+          onMomentSelect={setSelectedMomentUrl}
+        />
+      )}
+
       <div className="grid grid-cols-2 gap-3">
-        <button onClick={() => setShowAddMenu(true)} className="glass rounded-2xl p-3.5 flex items-center gap-3 hover:bg-secondary/60 transition-colors text-left">
+        <button onClick={() => setShowAddMenu(true)} className="glass rounded-2xl p-3.5 flex items-center gap-3 hover:bg-secondary/60 transition-colors text-left" aria-label="Open add contacts menu - search ID, scan QR, mobile contacts, radar">
           <div className="w-10 h-10 rounded-xl gradient-green flex items-center justify-center flex-shrink-0">
             <UserPlus size={16} className="text-white" />
           </div>
@@ -451,7 +314,7 @@ const ContactsPage = () => {
             <p className="text-[10px] text-muted-foreground">Find new friends</p>
           </div>
         </button>
-        <button onClick={() => setShowQR(true)} className="glass rounded-2xl p-3.5 flex items-center gap-3 hover:bg-secondary/60 transition-colors text-left">
+        <button onClick={() => setShowQR(true)} className="glass rounded-2xl p-3.5 flex items-center gap-3 hover:bg-secondary/60 transition-colors text-left" aria-label="Show my QR code to share contact info">
           <div className="w-10 h-10 rounded-xl bg-blue-500/10 flex items-center justify-center flex-shrink-0">
             <QrCode size={16} className="text-blue-400" />
           </div>
@@ -462,7 +325,17 @@ const ContactsPage = () => {
         </button>
       </div>
 
-      {pendingRequests.length > 0 && (
+      {requestsLoading ? (
+        <div className="glass rounded-2xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-border/50">
+            <Skeleton className="h-8 w-32" />
+          </div>
+          <div className="divide-y divide-border/50 p-3 space-y-3">
+            <Skeleton className="h-16 w-full rounded-xl" />
+            <Skeleton className="h-16 w-full rounded-xl" />
+          </div>
+        </div>
+      ) : pendingRequests.length > 0 ? (
         <div className="glass rounded-2xl overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-border">
             <div className="flex items-center gap-2">
@@ -475,10 +348,10 @@ const ContactsPage = () => {
             {pendingRequests.map((req) => (
               <div key={req.id} className="px-4 py-3 space-y-2">
                 <div className="flex items-start gap-3">
-                  <img 
-                    src={req.from.avatar} 
-                    alt={req.from.name} 
-                    className="w-11 h-11 rounded-full object-cover" 
+                  <img
+                    src={req.from.avatar}
+                    alt={req.from.name}
+                    className="w-11 h-11 rounded-full object-cover"
                     referrerPolicy="no-referrer"
                   />
                   <div className="flex-1 min-w-0">
@@ -494,7 +367,38 @@ const ContactsPage = () => {
             ))}
           </div>
         </div>
+      ) : (
+        <div className="glass rounded-2xl p-8 text-center">
+          <Bell size={32} className="text-muted-foreground mx-auto mb-3" />
+          <p className="text-sm font-semibold text-foreground mb-1">No new requests</p>
+          <p className="text-xs text-muted-foreground">All friend requests will appear here</p>
+        </div>
       )}
+
+      {blockedLoading ? (
+        <div className="glass rounded-2xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-border/50 bg-destructive/5">
+            <Skeleton className="h-8 w-24" />
+          </div>
+          <div className="divide-y divide-border/50 p-3 space-y-3">
+            <Skeleton className="h-16 w-full rounded-xl" />
+          </div>
+        </div>
+      ) : blockedContacts.length > 0 ? (
+        <div className="glass rounded-2xl overflow-hidden">
+          <div className="px-4 py-3 border-b border-border bg-destructive/10">
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-destructive" />
+              <span className="text-sm font-semibold text-destructive">Blocked ({blockedContacts.length})</span>
+            </div>
+          </div>
+          <div className="divide-y divide-border/30 max-h-60 overflow-y-auto">
+            {blockedContacts.map((c) => (
+              <ContactRow key={c.id} contact={c} onSelect={setSelectedContact} />
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       {contactsLoading ? (
         <div className="space-y-3">
@@ -552,8 +456,10 @@ const ContactsPage = () => {
                 className="w-full bg-secondary border border-border rounded-xl px-4 py-3 text-sm"
               />
               <div className="flex gap-2">
-                <button onClick={() => setShowAddFriend(false)} className="flex-1 py-3 rounded-xl bg-secondary text-muted-foreground font-semibold">Cancel</button>
-                <button onClick={handleSendFriendRequest} className="flex-1 py-3 rounded-xl gradient-green text-white font-semibold">Send Request</button>
+                <button onClick={() => setShowAddFriend(false)} className="flex-1 py-3 rounded-xl bg-secondary text-muted-foreground font-semibold" aria-label="Cancel add contact">
+                  Cancel</button>
+                <button onClick={handleSendFriendRequest} className="flex-1 py-3 rounded-xl gradient-green text-white font-semibold" aria-label="Send friend request">
+                  Send Request</button>
               </div>
             </div>
           </div>
@@ -563,24 +469,6 @@ const ContactsPage = () => {
   );
 };
 
-const ContactRow = ({ contact: c, onSelect }: { contact: Contact; onSelect: (c: Contact) => void }) => (
-  <button onClick={() => onSelect(c)} className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-secondary/40 transition-colors text-left">
-    <div className="relative flex-shrink-0">
-      <img 
-        src={c.user.avatar} 
-        alt={c.user.name} 
-        className="w-11 h-11 rounded-full object-cover" 
-        referrerPolicy="no-referrer"
-      />
-      {c.user.isOnline && <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-500 border-2 border-background" />}
-    </div>
-    <div className="flex-1 min-w-0">
-      <p className="text-sm font-semibold text-foreground truncate">{c.nickname || c.user.name}</p>
-      <p className="text-[11px] text-muted-foreground truncate">{c.region || 'OuChat user'}</p>
-    </div>
-    {c.isFavorite && <Star size={12} className="text-yellow-400 fill-yellow-400 flex-shrink-0" />}
-    <ChevronRight size={14} className="text-muted-foreground flex-shrink-0" />
-  </button>
-);
-
 export default ContactsPage;
+
+
