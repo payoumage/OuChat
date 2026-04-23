@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useLocalStorage } from '@/hooks/use-local-storage';
 import QRCodeGenerator from '@/components/ui/qr-code-generator';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -18,7 +18,6 @@ import FeedPost from '@/components/features/FeedPost';
 import { toast } from 'sonner';
 import { useAppStore } from '@/store';
 import { useWallet } from '@/hooks/useWallet';
-import { useEffect, useState, useRef } from 'react';
 
 type ProfileTab = 'posts' | 'saved' | 'media' | 'wallet' | 'friends' | 'notifications';
 
@@ -99,19 +98,17 @@ const ProfilePage = () => {
     exchangePreview
   } = useWallet();
 
-  const profileData = useAppStore(state => ({
-    name: CURRENT_USER.name,
-    bio: CURRENT_USER.bio,
-    coverImage: null as string | null
-  }));
+  const { addTransaction, updateBalance, markAllRead } = useAppStore();
 
-  const [profileName, setProfileName] = useState(profileData.name);
-  const [profileBio, setProfileBio] = useState(profileData.bio);
-  const [coverImage, setCoverImage] = useState(profileData.coverImage);
+  const [walletRecipient, setWalletRecipient] = useState<Contact | null>(null);
+
+  const [profileName, setProfileName] = useLocalStorage('profile-name', CURRENT_USER.name);
+  const [profileBio, setProfileBio] = useLocalStorage('profile-bio', CURRENT_USER.bio);
+  const [coverImage, setCoverImage] = useLocalStorage('profile-cover', null as string | null);
   const [searchFriends, setSearchFriends] = useState('');
 
   // Loading states (removed fake loading since data is real)
-  const [isLoading, setIsLoading] = useState(false);
+  // Removed redundant isLoading
 
   const downloadTransactionsCSV = () => {
     const csvContent = 'Type,Currency,Amount,Description,Status,Date\n' +
@@ -176,37 +173,30 @@ const ProfilePage = () => {
     return <XCircle size={10} className="text-red-400" />;
   };
 
-  const closeWalletModal = () => {
-    setWalletModal(null);
-    setWalletAmount('');
-  };
-
-  const handleWalletTopUp = () => {
+  const handleWalletTopUp = useCallback(() => {
     const amount = Number(walletAmount);
     if (!walletAmount || isNaN(amount) || amount <= 0) {
       toast.error('Enter a valid top up amount');
       return;
     }
 
-    setBalances(prev => prev.map(balance =>
-      balance.currency === selectedCurrency
-        ? { ...balance, amount: balance.amount + amount }
-        : balance
-    ));
-    setTransactions(prev => [{
+    const currentBalance = balances.find(b => b.currency === selectedCurrency)?.amount ?? 0;
+    updateBalance(selectedCurrency, currentBalance, amount);
+    const tx = {
       id: `t_${Date.now()}`,
-      type: 'topup',
+      type: 'topup' as const,
       currency: selectedCurrency,
       amount,
       description: `Top up ${selectedCurrency} wallet`,
       status: 'completed',
       createdAt: new Date().toISOString(),
-    }, ...prev]);
+    };
+    addTransaction(tx);
     toast.success(`Added ${selectedCurrency} funds successfully`);
     closeWalletModal();
-  };
+  }, [walletAmount, selectedCurrency, balances, updateBalance, addTransaction, closeWalletModal]);
 
-  const handleWalletSend = () => {
+  const handleWalletSend = useCallback(() => {
     const amount = Number(walletAmount);
     if (!walletRecipient) {
       toast.error('Choose a recipient');
@@ -222,25 +212,23 @@ const ProfilePage = () => {
       return;
     }
 
-    setBalances(prev => prev.map(balance =>
-      balance.currency === selectedCurrency
-        ? { ...balance, amount: balance.amount - amount }
-        : balance
-    ));
-    setTransactions(prev => [{
+    const currentBalance = sourceBalance.amount;
+    updateBalance(selectedCurrency, currentBalance, -amount);
+    const tx = {
       id: `t_${Date.now()}`,
-      type: 'send',
+      type: 'send' as const,
       currency: selectedCurrency,
       amount,
-      description: `Sent to ${walletRecipient.user.name}`,
-      status: 'completed',
+      description: `Sent to ${walletRecipient?.user?.name || 'contact'}`,
+      status: 'completed' as const,
       createdAt: new Date().toISOString(),
-    }, ...prev]);
-    toast.success(`Sent ${selectedCurrency} funds to ${walletRecipient.user.name}`);
+    };
+    addTransaction(tx);
+    toast.success(`Sent ${selectedCurrency} funds to ${walletRecipient?.user?.name || 'contact'}`);
     closeWalletModal();
-  };
+  }, [walletAmount, walletRecipient, selectedCurrency, balances, updateBalance, addTransaction, closeWalletModal]);
 
-  const handleWalletWithdraw = () => {
+  const handleWalletWithdraw = useCallback(() => {
     const amount = Number(walletAmount);
     if (!walletAmount || isNaN(amount) || amount <= 0) {
       toast.error('Enter a valid withdraw amount');
@@ -252,25 +240,23 @@ const ProfilePage = () => {
       return;
     }
 
-    setBalances(prev => prev.map(balance =>
-      balance.currency === selectedCurrency
-        ? { ...balance, amount: balance.amount - amount }
-        : balance
-    ));
-    setTransactions(prev => [{
+    const currentBalance = sourceBalance.amount;
+    updateBalance(selectedCurrency, currentBalance, -amount);
+    const tx = {
       id: `t_${Date.now()}`,
-      type: 'withdraw',
+      type: 'withdraw' as const,
       currency: selectedCurrency,
       amount,
       description: `Withdrawn from ${selectedCurrency} wallet`,
-      status: 'completed',
+      status: 'completed' as const,
       createdAt: new Date().toISOString(),
-    }, ...prev]);
+    };
+    addTransaction(tx);
     toast.success(`Withdrew ${selectedCurrency} funds successfully`);
     closeWalletModal();
-  };
+  }, [walletAmount, selectedCurrency, balances, updateBalance, addTransaction, closeWalletModal]);
 
-  const handleWalletExchange = () => {
+  const handleWalletExchange = useCallback(() => {
     const amount = Number(walletAmount);
     if (!walletAmount || isNaN(amount) || amount <= 0 || walletFromCurrency === walletToCurrency) {
       toast.error(walletFromCurrency === walletToCurrency ? 'Choose two different currencies' : 'Enter a valid amount');
@@ -284,25 +270,27 @@ const ProfilePage = () => {
     }
     const converted = +(amount * rate).toFixed(2);
 
-    setBalances(prev => prev.map(balance => {
-      if (balance.currency === walletFromCurrency) return { ...balance, amount: balance.amount - amount };
-      if (balance.currency === walletToCurrency) return { ...balance, amount: balance.amount + converted };
-      return balance;
-    }));
-    setTransactions(prev => [{
+    const currentFromBalance = sourceBalance.amount;
+    updateBalance(walletFromCurrency, currentFromBalance, -amount);
+    const targetBalance = balances.find(b => b.currency === walletToCurrency);
+    if (targetBalance) {
+      updateBalance(walletToCurrency, targetBalance.amount, converted);
+    }
+    const tx = {
       id: `t_${Date.now()}`,
-      type: 'exchange',
+      type: 'exchange' as const,
       currency: walletFromCurrency,
       amount,
       targetCurrency: walletToCurrency,
       targetAmount: converted,
       description: `Exchanged ${walletFromCurrency} → ${walletToCurrency}`,
-      status: 'completed',
+      status: 'completed' as const,
       createdAt: new Date().toISOString(),
-    }, ...prev]);
+    };
+    addTransaction(tx);
     toast.success(`Converted ${walletFromCurrency} to ${walletToCurrency}`);
     closeWalletModal();
-  };
+  }, [walletAmount, walletFromCurrency, walletToCurrency, balances, updateBalance, addTransaction, closeWalletModal]);
 
   const handleShareProfile = async () => {
     const shareUrl = `https://ouchat.app/${CURRENT_USER.username.replace('@', '')}`;
@@ -323,15 +311,11 @@ const ProfilePage = () => {
     reader.readAsDataURL(file);
   };
 
-  const handleSaveProfile = () => {
-    setProfileData({
-      name: profileName,
-      bio: profileBio,
-      coverImage
-    });
+  const handleSaveProfile = useCallback(() => {
+    // Persisted via useLocalStorage
     setShowEditProfile(false);
     toast.success('Profile updated & saved!');
-  };
+  }, [setShowEditProfile]);
 
   // ── QR Modal ──────────────────────────────────────────────────
   if (showQR) {
@@ -607,9 +591,9 @@ const ProfilePage = () => {
             <div className="flex items-center justify-between mb-1.5">
               <div className="flex items-center gap-1.5">
                 <Zap size={11} className="text-yellow-400" />
-                <span className="text-xs text-muted-foreground">Level 12 · Gold Member</span>
+                <span className="text-xs text-muted-foreground">{level >= 10 ? 'Gold' : level >= 5 ? 'Silver' : 'Bronze'} Member · Lv.{level}</span>
               </div>
-              <span className="text-xs text-brand-green font-medium">{xpPercent}% to Lv.13</span>
+              <span className="text-xs text-brand-green font-medium">{xpPercent}% to Lv.{level + 1}</span>
             </div>
             <div className="w-full h-1.5 bg-secondary rounded-full overflow-hidden">
               <div
@@ -669,7 +653,7 @@ const ProfilePage = () => {
               title={`Select ${b.currency} wallet`}
               aria-label={`Select ${b.currency}`}
             >
-              <span className={`text-xl ${b.color.replace('text-', 'text-')}`}>{b.flag}</span>
+              <span className={`text-xl text-${b.color}-500`}>{b.flag}</span>
               <p className="font-bold text-sm font-mono mt-1">
                 {balanceVisible ? `${b.symbol}${b.amount.toLocaleString('en', { maximumFractionDigits: 0 })}` : `${b.symbol}•••`}
               </p>
@@ -835,16 +819,9 @@ const ProfilePage = () => {
 
       {activeTab === 'posts' && (
         <div className="space-y-4">
-          {isLoading ? (
-            <>
-              <Skeleton className="h-64 rounded-2xl" />
-              <Skeleton className="h-64 rounded-2xl" />
-            </>
-          ) : (
-            POSTS.slice(0, 3).map(post => (
-              <FeedPost key={post.id} post={post} />
-            ))
-          )}
+POSTS.slice(0, 3).map(post => (
+          <FeedPost key={post.id} post={post} />
+          ))
         </div>
       )}
 
@@ -918,7 +895,7 @@ const ProfilePage = () => {
                   className={`rounded-xl p-3 text-center transition-all border ${selectedCurrency === balance.currency ? 'border-brand-green bg-green-500/10' : 'border-border bg-secondary hover:border-primary/30'}`}
                 >
                   <span className="text-xl block mb-1">{balance.flag}</span>
-                  <p className="font-bold text-sm font-mono mt-1" style={{ color: balance.color }}>
+                  <p className={`font-bold text-sm font-mono mt-1 text-${balance.color}-600`}>
                     {balanceVisible ? `${balance.symbol}${balance.amount.toLocaleString('en', { maximumFractionDigits: 0 })}` : `${balance.symbol}•••`}
                   </p>
                   <p className="text-[10px] text-muted-foreground mt-0.5">{balance.currency}</p>
@@ -1082,7 +1059,7 @@ const ProfilePage = () => {
                 className={`p-3 rounded-xl border transition-all ${notif.read ? 'border-border bg-background/50' : 'border-blue-400/20 bg-blue-500/5 shadow-sm'}`}
                 onClick={() => {
                   if (!notif.read) {
-                    setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, read: true } : n));
+                    useAppStore.getState().markNotificationRead(notif.id);
                   }
                 }}
               >
@@ -1214,7 +1191,7 @@ const ProfilePage = () => {
                         onClick={() => setWalletRecipient(contact)}
                         className={`rounded-2xl border p-3 text-left transition-all ${walletRecipient?.id === contact.id ? 'border-brand-green bg-green-500/10' : 'border-border bg-secondary hover:border-primary/30'}`}
                       >
-                        <p className="text-sm font-semibold text-foreground">{contact.nickname || contact.user.name}</p>
+                        <p className="text-sm font-semibold text-foreground">{contact.nickname || contact.user?.name}</p>
                         <p className="text-[11px] text-muted-foreground">{contact.region}</p>
                       </button>
                     ))}

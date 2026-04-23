@@ -1,1 +1,1 @@
-### 2. Fix/implement TODO comments (ContactDetailModal.tsx, MessageBubble.tsx, MiniAppRenderer.tsx) [✅ DONE]&#10;   - [✅] ContactDetailModal.tsx: Replaced 3 TODOs with toast stubs&#10;   - [✅] MessageBubble.tsx: Stubbed red packet with toast&#10;   - [ ] MiniAppRenderer.tsx: Fix prompt replacement (TS errors)&#10;
+- [x] MiniAppRenderer.tsx: Fix prompt replacement (TS errors)

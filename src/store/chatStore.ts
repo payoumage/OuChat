@@ -5,7 +5,7 @@ import { produce } from 'immer';
 import { useEffect } from 'react';
 
 import { Message, Conversation } from '@/types';
-import { subscribeToMessages, subscribeToTypingStatus, broadcastTyping } from '@/lib/api';
+import { subscribeToMessages, subscribeToTypingStatus, broadcastTyping, sendMessage } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 
 interface ChatSlice {
@@ -32,6 +32,7 @@ interface ChatSlice {
     isRecording: boolean;
     recordingTime: number;
     playingAudio: string | null;
+    offlineQueue: Array<{ convoId: string; message: Partial<Message> }>[];
 }
 
 interface ChatActions {
@@ -57,6 +58,8 @@ interface ChatActions {
     setRecordingTime: (time: number) => void;
     togglePlayingAudio: (id: string | null) => void;
     clearState: () => void;
+    addToOfflineQueue: (convoId: string, message: Partial<Message>) => void;
+    syncOfflineQueue: () => Promise<void>;
 }
 
 type ChatStore = ChatSlice & ChatActions;
@@ -89,6 +92,7 @@ export const useChatStore = create<ChatStore>()(
                 isRecording: false,
                 recordingTime: 0,
                 playingAudio: null,
+                offlineQueue: [] as { convoId: string; message: Partial<Message> }[],
 
                 // Actions
                 setSelectedConvo: (convo) => set({ selectedConvo: convo }),
@@ -138,6 +142,31 @@ export const useChatStore = create<ChatStore>()(
 
                 togglePlayingAudio: (id) => set({ playingAudio: get().playingAudio === id ? null : id }),
 
+                addToOfflineQueue: (convoId: string, message: Partial<Message>) => {
+                    set(produce((state: ChatStore) => {
+                        state.offlineQueue.push({ convoId, message });
+                    }));
+                },
+
+                syncOfflineQueue: async () => {
+                    if (!navigator.onLine || get().offlineQueue.length === 0) return;
+
+                    const queueCopy = [...get().offlineQueue];
+                    set({ offlineQueue: [] as { convoId: string; message: Partial<Message> }[] });
+
+                    for (const item of queueCopy) {
+                        try {
+                            await sendMessage([item.convoId, item.message as Partial<Message>]);
+                        } catch (error) {
+                            // Put back if failed
+                            set(produce((state: ChatStore) => {
+                                state.offlineQueue.unshift(item);
+                            }));
+                            break;
+                        }
+                    }
+                },
+
                 clearState: () => set({
                     selectedConvo: null,
                     input: '',
@@ -145,6 +174,7 @@ export const useChatStore = create<ChatStore>()(
                     replyingTo: null,
                     imagePreview: null,
                     showNewChat: false,
+                    offlineQueue: [],
                 }),
             }),
             {

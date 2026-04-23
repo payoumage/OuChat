@@ -13,8 +13,19 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-"@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(__dirname, "./src"),
     },
+  },
+  build: {
+    rollupOptions: {
+      input: 'index.html',
+      output: {
+        manualChunks: {
+          'chat-heavy': ['src/components/features/MessageInput.tsx', 'src/components/features/MiniAppRenderer.tsx', 'src/components/features/ChatWindow.tsx'],
+          'vendor': ['react', 'react-dom', '@tanstack/react-query']
+        }
+      }
+    }
   },
 });
 

@@ -188,7 +188,7 @@ function MessageBubble({
   };
 
   return (
-    <div className="flex items-end gap-2 group relative overflow-visible">
+    <div data-testid="message-bubble" className="flex items-end gap-2 group relative overflow-visible">
       {/* Swipe to reply icon indicator */}
       {!isSent && swipeOffset > 20 && (
         <div className="absolute left-[-30px] top-1/2 -translate-y-1/2 text-brand-green">

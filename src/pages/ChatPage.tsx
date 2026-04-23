@@ -90,9 +90,11 @@ const ChatPage = () => {
     setIsTyping,
     setIsAddingMember,
     toggleThread,
+    addToOfflineQueue,
+    syncOfflineQueue,
   } = useChatStore();
 
-  const [search, setSearch] = useState('');
+  // Removed unused local search state - using store.messageSearch
 
   // Thread viewing state
   // Thread state moved to chatStore
@@ -164,6 +166,15 @@ const ChatPage = () => {
     return () => window.removeEventListener('open-new-chat', handler as EventListener);
   }, [toggleNewChat]);
 
+  // Sync offline queue on online
+  useEffect(() => {
+    const handleOnline = () => {
+      syncOfflineQueue();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [syncOfflineQueue]);
+
   // Broadcast typing status with debounce
   useEffect(() => {
     if (!selectedConvo) return;
@@ -230,12 +241,22 @@ const ChatPage = () => {
       replyTo: replyingTo || undefined,
     } as Partial<Message>;
 
+    if (!navigator.onLine) {
+      addToOfflineQueue(selectedConvo.id, messageData);
+      toast.info('Added to offline queue');
+      setInput('');
+      setReplyingTo(null);
+      if (showExtras) toggleExtras();
+      if (showEmoji) toggleEmoji();
+      return;
+    }
+
     sendMessageMutation([selectedConvo.id, messageData]);
     setInput('');
     setReplyingTo(null);
     if (showExtras) toggleExtras();
     if (showEmoji) toggleEmoji();
-  }, [input, selectedConvo, editingId, replyingTo, sendMessageMutation, handleEditMessage, setInput, setReplyingTo, toggleExtras, toggleEmoji, showExtras, showEmoji]);
+  }, [input, selectedConvo, editingId, replyingTo, sendMessageMutation, handleEditMessage, setInput, setReplyingTo, toggleExtras, toggleEmoji, showExtras, showEmoji, addToOfflineQueue]);
 
   const handlePhotoSend = useCallback((file: File) => {
     const reader = new FileReader();
@@ -372,8 +393,8 @@ const ChatPage = () => {
         {!selectedConvo ? (
           <div className="flex flex-col h-full overflow-hidden">
             <ChatList
-              search={search}
-              onSearchChange={setSearch}
+              search={messageSearch}
+              onSearchChange={setMessageSearch}
               onSelectConvo={(convo) => startTransition(() => setSelectedConvo(convo))}
             />
 

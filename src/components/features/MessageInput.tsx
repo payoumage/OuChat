@@ -243,6 +243,7 @@ export default function MessageInput({
         )}
         <input
           ref={inputRef}
+          data-testid="message-input"
           type="text"
           value={input}
           onChange={e => onInputChange(e.target.value)}
@@ -259,6 +260,7 @@ export default function MessageInput({
         </button>
         {input.trim() ? (
           <button
+            data-testid="send-button"
             onClick={() => onSend()}
             className="w-9 h-9 rounded-xl gradient-green text-white flex items-center justify-center hover:opacity-90 transition-opacity flex-shrink-0"
             aria-label="Send message"
