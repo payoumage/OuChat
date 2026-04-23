@@ -3,6 +3,7 @@ import { useLocalStorage } from '@/hooks/use-local-storage';
 import QRCodeGenerator from '@/components/ui/qr-code-generator';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Post, User, Notification, Transaction, WalletBalance, Currency, Contact } from '@/types';
+type AppNotification = Notification;
 import {
   CURRENT_USER, POSTS, WALLET_BALANCES_ARRAY as WALLET_BALANCES, TRANSACTIONS, CONTACTS, EXCHANGE_RATES, NOTIFICATIONS
 } from '@/constants/mockData';
@@ -18,6 +19,7 @@ import FeedPost from '@/components/features/FeedPost';
 import { toast } from 'sonner';
 import { useAppStore } from '@/store';
 import { useWallet } from '@/hooks/useWallet';
+import { formatCurrency, formatChatTime, timeAgo, formatDate, formatNumber, calculateTotalBalance } from '@/lib/utils';
 
 type ProfileTab = 'posts' | 'saved' | 'media' | 'wallet' | 'friends' | 'notifications';
 
@@ -79,7 +81,6 @@ const ProfilePage = () => {
   const {
     balances,
     transactions,
-    notifications,
     walletModal,
     walletAmount,
     selectedCurrency,
@@ -98,12 +99,13 @@ const ProfilePage = () => {
     exchangePreview
   } = useWallet();
 
-  const { addTransaction, updateBalance, markAllRead } = useAppStore();
+  const { addTransaction, updateBalance, markAllRead, notifications } = useAppStore();
+  const isLoading = false; // Mock loading state for consistency with other pages
 
   const [walletRecipient, setWalletRecipient] = useState<Contact | null>(null);
 
-  const [profileName, setProfileName] = useLocalStorage('profile-name', CURRENT_USER.name);
-  const [profileBio, setProfileBio] = useLocalStorage('profile-bio', CURRENT_USER.bio);
+  const [profileName, setProfileName] = useState<string>(CURRENT_USER.name);
+  const [profileBio, setProfileBio] = useState<string>(CURRENT_USER.bio);
   const [coverImage, setCoverImage] = useLocalStorage('profile-cover', null as string | null);
   const [searchFriends, setSearchFriends] = useState('');
 
@@ -182,13 +184,13 @@ const ProfilePage = () => {
 
     const currentBalance = balances.find(b => b.currency === selectedCurrency)?.amount ?? 0;
     updateBalance(selectedCurrency, currentBalance, amount);
-    const tx = {
+    const tx: Transaction = {
       id: `t_${Date.now()}`,
       type: 'topup' as const,
       currency: selectedCurrency,
       amount,
       description: `Top up ${selectedCurrency} wallet`,
-      status: 'completed',
+      status: 'completed' as const,
       createdAt: new Date().toISOString(),
     };
     addTransaction(tx);
@@ -607,9 +609,9 @@ const ProfilePage = () => {
           {/* Stats */}
           <div className="grid grid-cols-4 gap-2">
             {[
-              { label: 'Followers', value: CURRENT_USER.followers.toLocaleString(), icon: Users },
-              { label: 'Following', value: CURRENT_USER.following.toLocaleString(), icon: Heart },
-              { label: 'Wallet Value', value: balanceVisible ? `$${totalBalance.toFixed(0)}` : '••••', icon: Wallet, green: true },
+              { label: 'Followers', value: formatNumber(CURRENT_USER.followers), icon: Users },
+              { label: 'Following', value: formatNumber(CURRENT_USER.following), icon: Heart },
+              { label: 'Wallet Value', value: balanceVisible ? formatCurrency(totalBalance, 'USD', true) : '••••', icon: Wallet, green: true },
               { label: 'Transfers', value: completedTx.toString(), icon: TrendingUp },
             ].map(({ label, value, icon: Icon, green }) => (
               <div key={label} className="bg-secondary rounded-xl p-2.5 text-center">
@@ -639,7 +641,7 @@ const ProfilePage = () => {
               {balanceVisible ? <Eye size={13} /> : <EyeOff size={13} />}
             </button>
             <span className="text-xs text-brand-green font-medium font-mono">
-              {balanceVisible ? `≈ $${totalBalance.toFixed(2)}` : '≈ $•••••'}
+              {balanceVisible ? `≈ ${formatCurrency(totalBalance, 'USD', true)}` : '≈ $•••••'}
             </span>
           </div>
         </div>
@@ -655,7 +657,7 @@ const ProfilePage = () => {
             >
               <span className={`text-xl text-${b.color}-500`}>{b.flag}</span>
               <p className="font-bold text-sm font-mono mt-1">
-                {balanceVisible ? `${b.symbol}${b.amount.toLocaleString('en', { maximumFractionDigits: 0 })}` : `${b.symbol}•••`}
+                {balanceVisible ? formatCurrency(b.amount, b.currency, true) : `${b.symbol}•••`}
               </p>
               <p className="text-[10px] text-muted-foreground mt-0.5">{b.currency}</p>
             </button>
@@ -819,9 +821,9 @@ const ProfilePage = () => {
 
       {activeTab === 'posts' && (
         <div className="space-y-4">
-POSTS.slice(0, 3).map(post => (
-          <FeedPost key={post.id} post={post} />
-          ))
+          {POSTS.slice(0, 3).map(post => (
+            <FeedPost key={post.id} post={post} />
+          ))}
         </div>
       )}
 
@@ -896,7 +898,7 @@ POSTS.slice(0, 3).map(post => (
                 >
                   <span className="text-xl block mb-1">{balance.flag}</span>
                   <p className={`font-bold text-sm font-mono mt-1 text-${balance.color}-600`}>
-                    {balanceVisible ? `${balance.symbol}${balance.amount.toLocaleString('en', { maximumFractionDigits: 0 })}` : `${balance.symbol}•••`}
+                    {balanceVisible ? formatCurrency(balance.amount, balance.currency, true) : `${balance.symbol}•••`}
                   </p>
                   <p className="text-[10px] text-muted-foreground mt-0.5">{balance.currency}</p>
                 </button>
@@ -965,7 +967,7 @@ POSTS.slice(0, 3).map(post => (
                       {statusIcon(tx.status)}
                       <span className="capitalize">{tx.status}</span>
                       <span>•</span>
-                      <span>{new Date(tx.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+                      <span>{formatChatTime(tx.createdAt)}</span>
                       {tx.miniAppId && (
                         <>
                           <span>•</span>
@@ -976,7 +978,7 @@ POSTS.slice(0, 3).map(post => (
                   </div>
                   <div className="text-right text-sm font-bold font-mono">
                     <span className={['topup', 'receive'].includes(tx.type) ? 'text-green-400' : 'text-foreground/80'}>
-                      {['topup', 'receive'].includes(tx.type) ? '+' : '-'}{tx.currency === 'BDT' ? '৳' : tx.currency === 'USD' ? '$' : '¥'}{tx.amount.toLocaleString()}
+                      {['topup', 'receive'].includes(tx.type) ? '+' : '-'}{formatCurrency(tx.amount, tx.currency, true)}
                     </span>
                   </div>
                 </div>
@@ -1075,12 +1077,7 @@ POSTS.slice(0, 3).map(post => (
                       {notif.from.name} {notif.message}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1">
-                      {new Date(notif.createdAt).toLocaleString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: 'numeric',
-                        minute: '2-digit'
-                      })}
+                      {timeAgo(notif.createdAt)}
                     </p>
                   </div>
                   {!notif.read && (
@@ -1222,7 +1219,7 @@ POSTS.slice(0, 3).map(post => (
 
               {walletModal === 'exchange' && walletExchangePreview() !== null && (
                 <div className="rounded-2xl border border-green-500/20 bg-green-500/5 p-3 text-sm text-foreground">
-                  {`Receive approximately ${walletToCurrency === 'BDT' ? '৳' : walletToCurrency === 'USD' ? '$' : '¥'}${walletExchangePreview()}`}
+                  {`Receive approximately ${formatCurrency(walletExchangePreview() || 0, walletToCurrency, true)}`}
                 </div>
               )}
 

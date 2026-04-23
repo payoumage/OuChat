@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { X, Send, DollarSign, Users, ArrowRightLeft } from 'lucide-react';
 import { toast } from 'sonner';
-import { WalletBalance, Transaction, Currency } from '@/types';
-import { WALLET_BALANCES_ARRAY } from '@/constants/mockData';
+import { WalletBalance, Transaction, Currency, Contact } from '@/types';
+import { CONTACTS } from '@/constants/mockData';
+import { formatCurrency, calculateTotalBalance } from '@/lib/utils';
+import { useAppStore } from '@/store';
 
 interface PaymentTransferModalProps {
   onClose: () => void;
   onSend: (transaction: Partial<Transaction>) => void;
-  balances: WalletBalance[];
+  balances?: WalletBalance[];
   miniAppId?: string;
   miniAppData?: Record<string, string | number | boolean | null | object | string[]>;
 }
@@ -15,23 +17,21 @@ interface PaymentTransferModalProps {
 export default function PaymentTransferModal({
   onClose,
   onSend,
-  balances = WALLET_BALANCES_ARRAY,
+  balances: propBalances,
   miniAppId,
   miniAppData
 }: PaymentTransferModalProps) {
+  const storeBalances = useAppStore(state => state.balances);
+  const balances = propBalances || storeBalances;
+  const contacts = CONTACTS.slice(0, 5);
+
   const [mode, setMode] = useState<'send' | 'request'>('send');
   const [recipient, setRecipient] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState<Currency>('BDT');
   const [note, setNote] = useState('');
-  const [contacts] = useState([{ id: 'u2', name: 'Li Wei', username: '@liwei', avatar: '/placeholder.svg' }]);
 
-  const totalUSD = balances.reduce((acc, b) => {
-    if (b.currency === 'USD') return acc + b.amount;
-    if (b.currency === 'BDT') return acc + b.amount / 110.5;
-    if (b.currency === 'CNY') return acc + b.amount / 7.24;
-    return acc;
-  }, 0);
+  const totalUSD = calculateTotalBalance(balances, 'USD');
 
   const currentBalance = balances.find(b => b.currency === currency)?.amount || 0;
 
@@ -51,7 +51,7 @@ export default function PaymentTransferModal({
       type: mode === 'send' ? 'send' : 'receive',
       currency,
       amount: parseFloat(amount),
-      description: note || `Sent via OuChat`,
+      description: note || `${mode === 'send' ? 'Sent' : 'Requested'} via OuChat`,
       status: 'completed',
       createdAt: new Date().toISOString(),
       miniAppId,
@@ -59,7 +59,7 @@ export default function PaymentTransferModal({
     };
 
     onSend(transaction);
-    toast.success(`${mode === 'send' ? 'Sent' : 'Requested'} ৳${amount} to ${recipient}`);
+    toast.success(`${mode === 'send' ? 'Sent' : 'Requested'} ${formatCurrency(parseFloat(amount), currency, true)} to ${recipient}`);
     onClose();
   };
 
@@ -110,10 +110,10 @@ export default function PaymentTransferModal({
         {/* Balance */}
         <div className="p-6 space-y-4">
           <div className="text-center">
-            <p className="text-2xl font-bold text-foreground">${totalUSD.toFixed(2)} USD</p>
+            <p className="text-2xl font-bold text-foreground">{formatCurrency(totalUSD, 'USD', true)}</p>
             <p className="text-xs text-muted-foreground">Available across all wallets</p>
             <p className="text-sm font-medium text-primary mt-1">
-              {currency} Balance: {currency === 'BDT' ? '৳' : currency === 'USD' ? '$' : '¥'}{currentBalance.toLocaleString()}
+              {currency} Balance: {formatCurrency(currentBalance, currency, true)}
             </p>
           </div>
 
@@ -128,15 +128,18 @@ export default function PaymentTransferModal({
                 className="flex-1 bg-transparent outline-none text-sm placeholder-muted-foreground px-3"
               />
               <div className="flex gap-1">
-                {contacts.slice(0, 3).map(contact => (
+                {contacts.map(contact => (
                   <button
                     key={contact.id}
-                    onClick={() => setRecipient(contact.username)}
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-xs bg-primary/20 text-primary hover:bg-primary/30 transition-colors"
-                    title={contact.name}
-                    aria-label={`Send to ${contact.name}`}
+                    onClick={() => setRecipient(contact.user?.username || contact.username || '')}
+                    className="w-10 h-10 rounded-xl overflow-hidden hover:ring-2 hover:ring-primary transition-all"
+                    title={contact.user?.name || contact.name}
                   >
-                    {contact.name[0]}
+                    <img
+                      src={contact.user?.avatar || contact.avatar}
+                      alt={contact.user?.name || contact.name}
+                      className="w-full h-full object-cover"
+                    />
                   </button>
                 ))}
               </div>

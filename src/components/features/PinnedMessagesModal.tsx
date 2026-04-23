@@ -3,6 +3,7 @@ import { Message } from '@/types';
 import { X, Pin } from 'lucide-react';
 import { getPinnedMessages, unpinMessage } from '@/lib/api';
 import { toast } from 'sonner';
+import { timeAgo, formatNumber } from '@/lib/utils';
 
 interface PinnedMessagesModalProps {
   conversationId: string;
@@ -50,7 +51,7 @@ export default function PinnedMessagesModal({
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-semibold text-foreground flex items-center gap-2">
             <Pin size={18} className="text-yellow-500" />
-            Pinned Messages ({pinnedMessages.length})
+            Pinned Messages ({formatNumber(pinnedMessages.length)})
           </h2>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1 rounded-lg" aria-label="Close pinned messages modal" title="Close">
             <X size={20} />
@@ -82,7 +83,7 @@ export default function PinnedMessagesModal({
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-medium text-primary">{msg.senderId === 'u1' ? 'You' : 'Member'}</span>
-                    <span className="text-xs text-muted-foreground">{new Date(msg.pinnedAt!).toLocaleDateString()}</span>
+                    <span className="text-xs text-muted-foreground">{timeAgo(msg.pinnedAt!)}</span>
                   </div>
                   <button
                     onClick={(e) => handleUnpin(e, msg.id)}
@@ -94,10 +95,10 @@ export default function PinnedMessagesModal({
                 </div>
                 <p className="text-sm line-clamp-3">{msg.content}</p>
                 {msg.mediaUrl && (
-                  <img 
-                    src={msg.mediaUrl} 
-                    alt="" 
-                    className="mt-2 w-full h-24 object-cover rounded-lg" 
+                  <img
+                    src={msg.mediaUrl}
+                    alt=""
+                    className="mt-2 w-full h-24 object-cover rounded-lg"
                     referrerPolicy="no-referrer"
                   />
                 )}

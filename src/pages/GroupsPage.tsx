@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useGroups, useJoinGroup, useLeaveGroup, useCreateGroup, type Group } from '@/lib/useSupabaseData';
 import { supabase } from '@/lib/supabaseClient';
 import { useQueryClient } from '@tanstack/react-query';
+import { formatNumber } from '@/lib/utils';
 
 const categoryColors: Record<string, string> = {
   Finance: 'text-green-400 bg-green-400/10 border-green-400/20',
@@ -105,10 +106,7 @@ const GroupsPage = () => {
         </div>
         <div className="glass rounded-2xl p-3 text-center">
           <p className="text-lg font-bold text-foreground">
-            {(() => {
-              const total = groups.reduce((a: number, g: Group) => a + (g.memberCount || 0), 0);
-              return total >= 1000 ? `${(total / 1000).toFixed(1)}K` : total;
-            })()}
+            {formatNumber(groups.reduce((a: number, g: Group) => a + (g.memberCount || 0), 0))}
           </p>
           <p className="text-xs text-muted-foreground mt-0.5">Members</p>
         </div>
@@ -205,11 +203,11 @@ const GroupsPage = () => {
                     <div className="flex items-center gap-4">
                       <div className="flex items-center gap-1 text-xs text-muted-foreground">
                         <Users size={11} />
-                        <span>{group.memberCount.toLocaleString()}</span>
+                        <span>{formatNumber(group.memberCount)}</span>
                       </div>
                       <div className="flex items-center gap-1 text-xs text-muted-foreground">
                         <Globe size={11} />
-                        <span>{group.posts.toLocaleString()} posts</span>
+                        <span>{formatNumber(group.posts)} posts</span>
                       </div>
                       {group.isJoined && (
                         <div className="flex items-center gap-1 text-xs text-brand-green">

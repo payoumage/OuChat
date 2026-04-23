@@ -24,7 +24,7 @@ export interface Post {
   image?: string;
   createdAt: string;
   groupId?: string;
-  type?: 'text' | 'business' | 'poll' | 'event';
+  type?: 'text' | 'business' | 'poll' | 'event' | 'live';
   tags?: string[];
   views?: number;
   engagement?: number;

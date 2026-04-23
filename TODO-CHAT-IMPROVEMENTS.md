@@ -1,22 +1,37 @@
-# Chat Conversation Features Improvements TODO
+# ChatPage Improvements TODO
 
-Current: 0/8 steps remaining
+Tracking post-V1 polish & future features. Current status: 90% production-ready.
 
-- [x] 3. Refactor src/pages/ChatPage.tsx to use chatStore instead of useChatState ✅
+## ✅ Implemented in this session
 
-- [x] 4. Remove/update src/hooks/useChatState.ts ✅ (did not exist)
+- [x] Debounce global message search (200ms)
+- [x] Optimize Zustand selectors w/ shallow
+- [x] Enhanced skeletons/empty states
+- [x] Input autosize in MessageInput
+- [x] Image compression before send
+- [x] Image compression before send
+- [x] Accessibility: role=article on bubbles
+- [x] data-message-id for tests
+- [x] data-message-id for tests
+- [x] State sharding in chatStore (UiSlice/DataSlice)
 
-## Priority 2: Audio Visualization
+## 🔄 In Progress
 
-- [x] 5. Update src/components/features/MessageInput.tsx: Implement canvas + AnalyserNode for voice recording waveform ✅
+## ⏳ Post-V1 (Future)
 
-## Priority 3: Accessibility & Optimizations
+- [ ] End-to-end encryption indicator
+- [ ] Global cross-chat search index (Supabase pgvector?)
+- [ ] File compression/optimization
+- [ ] Rich link previews
+- [ ] Message forwarding
+- [ ] Scheduled messages
+- [ ] Export chat history
+- [ ] Advanced search (date ranges, attachments)
 
-- [x] 6. src/components/features/MessageBubble.tsx: Add keyboard nav for reactions, lazy images ✅
-- [x] 7. src/components/features/ChatWindow.tsx: Memoize + swipe-to-reply (use-gesture) ✅
-- [x] 8. src/lib/api.ts: Add optimistic updates + basic offline queue ✅
+## Testing
 
-## Testing/Validation
+- [ ] E2E: New chat → voice → offline → sync
+- [ ] Perf: 10k messages scroll
+- [ ] a11y: Lighthouse 100
 
-- [x] Run app: Test realtime in 2 tabs, voice record, search perf ✅
-- [x] Lighthouse: Target perf 95+, accessibility 100 ✅
+Updated: $(date)

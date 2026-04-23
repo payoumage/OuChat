@@ -62,7 +62,37 @@ interface ChatActions {
     syncOfflineQueue: () => Promise<void>;
 }
 
-type ChatStore = ChatSlice & ChatActions;
+interface UiSlice {
+    input: string;
+    messageSearch: string;
+    replyingTo: Message | null;
+    imagePreview: string | null;
+    showNewChat: boolean;
+    showContactPicker: boolean;
+    showCreateGroup: boolean;
+    showQRScanner: boolean;
+    showPaymentModal: boolean;
+    showThread: boolean;
+    threadParentId: string | null;
+    reactionTarget: string | null;
+    editingId: string | null;
+    showExtras: boolean;
+    showEmoji: boolean;
+    showChatInfo: boolean;
+    isTyping: boolean;
+    isAddingMember: boolean;
+    isRecording: boolean;
+    recordingTime: number;
+    playingAudio: string | null;
+}
+
+interface DataSlice {
+    selectedConvo: Conversation | null;
+    conversations: Conversation[];
+    offlineQueue: Array<{ convoId: string; message: Partial<Message> }>[];
+}
+
+type ChatStore = UiSlice & DataSlice & ChatActions;
 
 export const useChatStore = create<ChatStore>()(
     devtools(
@@ -92,7 +122,7 @@ export const useChatStore = create<ChatStore>()(
                 isRecording: false,
                 recordingTime: 0,
                 playingAudio: null,
-                offlineQueue: [] as { convoId: string; message: Partial<Message> }[],
+                offlineQueue: [] as Array<{ convoId: string; message: Partial<Message> }>, // DataSlice
 
                 // Actions
                 setSelectedConvo: (convo) => set({ selectedConvo: convo }),
@@ -152,7 +182,7 @@ export const useChatStore = create<ChatStore>()(
                     if (!navigator.onLine || get().offlineQueue.length === 0) return;
 
                     const queueCopy = [...get().offlineQueue];
-                    set({ offlineQueue: [] as { convoId: string; message: Partial<Message> }[] });
+                    set({ offlineQueue: [] as Array<{ convoId: string; message: Partial<Message> }> });
 
                     for (const item of queueCopy) {
                         try {
@@ -160,7 +190,7 @@ export const useChatStore = create<ChatStore>()(
                         } catch (error) {
                             // Put back if failed
                             set(produce((state: ChatStore) => {
-                                state.offlineQueue.unshift(item);
+                                state.offlineQueue.unshift({ convoId: item.convoId, message: item.message });
                             }));
                             break;
                         }
@@ -168,7 +198,6 @@ export const useChatStore = create<ChatStore>()(
                 },
 
                 clearState: () => set({
-                    selectedConvo: null,
                     input: '',
                     messageSearch: '',
                     replyingTo: null,

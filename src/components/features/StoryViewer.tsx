@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Story } from '@/types';
 import { X, ChevronLeft, ChevronRight, Volume2, VolumeX } from 'lucide-react';
+import { formatChatTime } from '@/lib/utils';
 
 interface StoryViewerProps {
   stories: Story[];
@@ -145,7 +146,7 @@ const StoryViewer = ({ stories, startIndex, onClose, onViewed }: StoryViewerProp
           <div className="flex-1">
             <p className="text-white font-semibold text-sm leading-tight">{currentStory.user.name}</p>
             <p className="text-white/60 text-xs">
-              {new Date(currentStory.createdAt).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
+              {formatChatTime(currentStory.createdAt)}
             </p>
           </div>
           {/* Controls — pointer-events back on */}

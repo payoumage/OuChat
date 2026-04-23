@@ -4,6 +4,7 @@ import { Mic, MicOff, LogOut, Users, PlusCircle } from 'lucide-react';
 import { useVibeRoom, useCreateVibeRoom, useJoinVibeRoom } from '@/lib/useSocialFeatures';
 import { supabase } from '@/lib/supabaseClient';
 import { toast } from 'sonner';
+import { formatNumber } from '@/lib/utils';
 
 interface VibeRoomHeaderProps {
   conversationId: string;
@@ -14,7 +15,7 @@ const VibeRoomHeader = ({ conversationId }: VibeRoomHeaderProps) => {
   const { data: room, isLoading } = useVibeRoom(conversationId);
   const createRoom = useCreateVibeRoom();
   const joinRoom = useJoinVibeRoom();
-  
+
   const [isMicOn, setIsMicOn] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
@@ -70,7 +71,7 @@ const VibeRoomHeader = ({ conversationId }: VibeRoomHeaderProps) => {
 
   const handleLeave = async () => {
     if (!room || !currentUserId) return;
-    
+
     const { error } = await supabase
       .from('vibe_room_participants')
       .delete()
@@ -96,7 +97,7 @@ const VibeRoomHeader = ({ conversationId }: VibeRoomHeaderProps) => {
           <div className="w-2 h-2 rounded-full bg-muted animate-pulse" />
           <p className="text-xs font-medium text-muted-foreground">No active Vibe Room</p>
         </div>
-        <button 
+        <button
           onClick={handleStartRoom}
           className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-green/10 text-brand-green hover:bg-brand-green/20 transition-colors text-[11px] font-bold"
         >
@@ -117,12 +118,12 @@ const VibeRoomHeader = ({ conversationId }: VibeRoomHeaderProps) => {
           <div className="w-2 h-2 rounded-full bg-brand-green animate-ping" />
           <p className="text-xs font-bold text-brand-green uppercase tracking-wider">Live Vibe Room</p>
         </div>
-        
+
         {/* Participant Avatars (Mini) */}
         <div className="flex -space-x-2">
           {participants.slice(0, 3).map((p: { user_id: string }, idx: number) => (
-            <div 
-              key={idx} 
+            <div
+              key={idx}
               className="w-6 h-6 rounded-full bg-secondary border-2 border-background flex items-center justify-center text-[10px] font-bold"
             >
               {idx === 0 ? '🎧' : '👤'}
@@ -130,7 +131,7 @@ const VibeRoomHeader = ({ conversationId }: VibeRoomHeaderProps) => {
           ))}
           {participants.length > 3 && (
             <div className="w-6 h-6 rounded-full bg-brand-green text-white border-2 border-background flex items-center justify-center text-[8px] font-bold">
-              +{participants.length - 3}
+              +{formatNumber(participants.length - 3)}
             </div>
           )}
         </div>
@@ -139,13 +140,13 @@ const VibeRoomHeader = ({ conversationId }: VibeRoomHeaderProps) => {
       <div className="flex items-center gap-2">
         {isMeIn ? (
           <>
-            <button 
+            <button
               onClick={() => setIsMicOn(!isMicOn)}
               className={`p-1.5 rounded-lg transition-colors ${isMicOn ? 'bg-brand-green text-white' : 'bg-red-500/10 text-red-500'}`}
             >
               {isMicOn ? <Mic size={14} /> : <MicOff size={14} />}
             </button>
-            <button 
+            <button
               onClick={handleLeave}
               className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-500/10 text-red-500 hover:bg-red-500/20 transition-colors text-[11px] font-bold"
             >
@@ -154,7 +155,7 @@ const VibeRoomHeader = ({ conversationId }: VibeRoomHeaderProps) => {
             </button>
           </>
         ) : (
-          <button 
+          <button
             onClick={handleJoin}
             className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-green text-white hover:bg-brand-green/90 transition-colors text-[11px] font-bold shadow-sm"
           >

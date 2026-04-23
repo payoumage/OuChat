@@ -1,17 +1,18 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState } from 'react';
 import { CURRENT_USER, USERS } from '@/constants/mockData';
-import { useCreatePost, usePosts, useStories, useTogglePostLike } from '@/lib/api';
+import { useCreatePost, usePosts, useStories } from '@/lib/api';
 import { Skeleton } from '@/components/ui/skeleton';
-import FeedPost from '@/components/features/FeedPost';
 import CreatePost from '@/components/features/CreatePost';
 import StoriesBar from '@/components/features/StoriesBar';
 import {
   TrendingUp, UserPlus, Flame, ChevronRight, Filter, Search,
   Briefcase, TrendingUp as TrendingIcon, Users, BarChart3,
-  RefreshCw, Bell, Star, Zap, DollarSign, Globe, Target,
-  Calendar, MessageSquare, Heart, Share2, Eye, Clock
+  RefreshCw, Zap, DollarSign, Globe, Target,
+  Calendar, Heart, Clock, X
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatChatTime } from '@/lib/utils';
+import { Post } from '@/types';
 
 import VirtualFeed from '@/components/features/VirtualFeed';
 
@@ -20,11 +21,10 @@ type SortBy = 'latest' | 'popular' | 'trending';
 
 const FeedPage = () => {
   const { data: postsData, isLoading: postsLoading, error: postsError, refetch: refetchPosts } = usePosts();
-  const { data: storiesData, isLoading: storiesLoading } = useStories();
+  const { data: storiesData } = useStories();
   const posts = postsData || [];
   const stories = storiesData || [];
   const createPostMutation = useCreatePost();
-  const toggleLikeMutation = useTogglePostLike();
   const [showComposer, setShowComposer] = useState<'business' | 'poll' | 'event' | 'live' | null>(null);
   const [showSuggested, setShowSuggested] = useState(true);
   const [feedFilter, setFeedFilter] = useState<FeedFilter>('all');
@@ -34,7 +34,6 @@ const FeedPage = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
   const [lastRefresh, setLastRefresh] = useState(new Date());
-  const refreshTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
 
   // Enhanced post creation with more metadata
   const handleNewPost = (content: string, image?: File, postType: 'text' | 'business' | 'poll' | 'event' | 'live' = 'text') => {
@@ -43,7 +42,7 @@ const FeedPage = () => {
       author: CURRENT_USER,
       content,
       image: image ? URL.createObjectURL(image) : undefined,
-      type: postType,
+      type: postType as any,
       tags: postType === 'business' ? ['business', 'opportunity'] : [],
       views: 0,
       engagement: 0,
@@ -418,7 +417,7 @@ const FeedPage = () => {
               {feedFilter === 'all' ? 'Global Feed' : `${feedFilter.charAt(0).toUpperCase() + feedFilter.slice(1)} Feed`}
             </h2>
             <p className="text-xs text-muted-foreground">
-              {filteredAndSortedPosts.length} posts • Last updated {lastRefresh.toLocaleTimeString()}
+              {filteredAndSortedPosts.length} posts • Last updated {formatChatTime(lastRefresh.toISOString())}
             </p>
           </div>
         </div>

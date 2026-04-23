@@ -408,6 +408,87 @@ export interface Database {
           updated_at?: string
         }
       }
+      posts_comments: {
+        Row: {
+          id: string
+          post_id: string
+          user_id: string
+          content: string
+          type: string
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          post_id: string
+          user_id: string
+          content: string
+          type?: string
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          post_id?: string
+          user_id?: string
+          content?: string
+          type?: string
+          created_at?: string
+        }
+      }
+      stories: {
+        Row: {
+          id: string
+          user_id: string
+          image_url: string
+          caption?: string | null
+          created_at: string
+          expires_at: string
+        }
+        Insert: {
+          id?: string
+          user_id: string
+          image_url: string
+          caption?: string | null
+          created_at?: string
+          expires_at: string
+        }
+        Update: {
+          id?: string
+          user_id?: string
+          image_url?: string
+          caption?: string | null
+          created_at?: string
+          expires_at?: string
+        }
+      }
+      group_stories: {
+        Row: {
+          id: string
+          conversation_id: string
+          user_id: string
+          image_url: string
+          caption?: string | null
+          created_at: string
+          expires_at: string
+        }
+        Insert: {
+          id?: string
+          conversation_id: string
+          user_id: string
+          image_url: string
+          caption?: string | null
+          created_at?: string
+          expires_at: string
+        }
+        Update: {
+          id?: string
+          conversation_id?: string
+          user_id?: string
+          image_url?: string
+          caption?: string | null
+          created_at?: string
+          expires_at?: string
+        }
+      }
     }
   }
 }

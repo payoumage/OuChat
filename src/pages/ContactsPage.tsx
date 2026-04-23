@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabaseClient';
 import QRCodeGenerator from '@/components/ui/qr-code-generator';
 import QRCodeScanner from '@/components/ui/qr-code-scanner';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import {
   useMyContacts,
   useFriendRequests,
@@ -29,6 +30,7 @@ const ContactsPage = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const virtuosoRef = useRef<VirtuosoHandle>(null);
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [showQR, setShowQR] = useState(false);
   const [showQRScanner, setShowQRScanner] = useState(false);

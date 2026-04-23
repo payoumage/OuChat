@@ -39,7 +39,7 @@ export default function MessageInput({
   currentUserId = 'u1',
   conversationId
 }: MessageInputProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showMiniApps, setShowMiniApps] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -241,14 +241,15 @@ export default function MessageInput({
             onClose={() => setShowMiniApps(false)}
           />
         )}
-        <input
-          ref={inputRef}
+        <textarea
+          ref={inputRef as React.RefObject<HTMLTextAreaElement>}
           data-testid="message-input"
-          type="text"
+          rows={1}
+          style={{ minHeight: '40px', maxHeight: '120px', resize: 'none', overflowY: 'auto' }}
           value={input}
           onChange={e => onInputChange(e.target.value)}
           placeholder={editingId ? "Edit message..." : "Message..."}
-          className="flex-1 bg-secondary border border-border rounded-xl px-3 py-1.5 text-sm text-foreground placeholder-muted-foreground outline-none focus:border-primary/50 transition-colors"
+          className="flex-1 bg-secondary border border-border rounded-xl px-3 py-1.5 text-sm text-foreground placeholder-muted-foreground outline-none focus:border-primary/50 transition-colors scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent"
         />
         <button
           onClick={onToggleEmoji}
@@ -327,13 +328,28 @@ export default function MessageInput({
         title="Upload photo"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) {
-            const reader = new FileReader();
-            reader.onload = () => {
-              // Assume onSend handles preview
-              onSend('', 'image', file);
+          if (file && file.type.startsWith('image/')) {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d')!;
+            const img = new Image();
+            img.onload = () => {
+              canvas.width = Math.min(img.width, 1024);
+              canvas.height = (canvas.width / img.width) * img.height;
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              canvas.toBlob((blob) => {
+                if (blob) {
+                  const compressedFile = new File([blob], file.name, { type: 'image/jpeg', lastModified: Date.now() });
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    onSend('', 'image', compressedFile);
+                  };
+                  reader.readAsDataURL(compressedFile);
+                }
+              }, 'image/jpeg', 0.8);
             };
-            reader.readAsDataURL(file);
+            img.src = URL.createObjectURL(file);
+          } else {
+            onSend('', 'image', file!);
           }
         }}
       />

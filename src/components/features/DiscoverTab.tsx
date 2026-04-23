@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react';
 import { Search, MapPin, Calendar, Users, TrendingUp, Sparkles, Filter, ChevronRight, Loader2 } from 'lucide-react';
 import { useEvents, useGroups, useInterestedInEvent } from '../../lib/useSupabaseData';
+import { formatNumber } from '@/lib/utils';
 
 const DiscoverTab = () => {
   const [search, setSearch] = useState('');
@@ -79,7 +80,7 @@ const DiscoverTab = () => {
                   </div>
                 ))}
               </div>
-              <span className="text-[10px] text-white/80 font-medium">{(featuredGroup.memberCount || 0).toLocaleString()} people exploring</span>
+              <span className="text-[10px] text-white/80 font-medium">{formatNumber(featuredGroup.memberCount || 0)} people exploring</span>
             </div>
             <h3 className="text-xl font-bold text-white mb-1">{featuredGroup.name}</h3>
             <p className="text-xs text-white/70 line-clamp-1">{featuredGroup.description}</p>
@@ -152,7 +153,7 @@ const DiscoverTab = () => {
                 <div className="flex items-center justify-between mt-2">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground">
                     <Users size={12} className="text-brand-green" />
-                    {event.attendees} interested
+                    {formatNumber(event.attendees)} interested
                   </div>
                   <button
                     onClick={(e) => {

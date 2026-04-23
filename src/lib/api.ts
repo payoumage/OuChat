@@ -18,15 +18,139 @@ import { Post, Conversation, Message, Contact, Group, Notification, Story, Walle
 
 const API_DELAY = 500;
 
+export type User = {
+  id: string;
+  name: string;
+  username: string;
+  avatar: string;
+  bio: string;
+  followers: number;
+  following: number;
+  isOnline: boolean;
+  joinedAt: string;
+};
+
 // CHAT (Supabase)
+export const getCurrentUserId = async () => {
+  const { data: { user } } = await supabase.auth.getUser();
+  return user?.id || 'u1';
+};
+
+export const fetchCurrentUser = async (): Promise<User | null> => {
+  const userId = await getCurrentUserId();
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .single();
+
+  if (error) {
+    console.error('Error fetching current user:', error);
+    return null;
+  }
+
+  return {
+    id: data.id,
+    name: data.name,
+    username: data.username || data.name,
+    avatar: data.avatar_url || '/placeholder.svg',
+    bio: data.bio || '',
+    followers: data.followers || 0,
+    following: data.following || 0,
+    isOnline: data.is_online || false,
+    joinedAt: data.joined_at,
+  };
+};
+
+export const useCurrentUser = () => useQuery<User | null>({
+  queryKey: ['currentUser'],
+  queryFn: fetchCurrentUser,
+  staleTime: 1000 * 60 * 5,
+});
+
+export const EXCHANGE_RATES: Record<string, number> = {
+  'USD_BDT': 110.5,
+  'BDT_USD': 1 / 110.5,
+  'USD_CNY': 7.24,
+  'CNY_USD': 1 / 7.24,
+  'BDT_CNY': 7.24 / 110.5,
+  'CNY_BDT': 110.5 / 7.24,
+};
+
+export const getExchangeRate = (from: string, to: string): number => {
+  const key = `${from}_${to}`;
+  return EXCHANGE_RATES[key] ?? 1;
+};
+
+export const convertCurrency = (amount: number, from: string, to: string): number => {
+  if (from === to) return amount;
+  return +(amount * getExchangeRate(from, to)).toFixed(2);
+};
+
+export const fetchBalances = async (): Promise<WalletBalance[]> => {
+  const userId = await getCurrentUserId();
+  const { data, error } = await supabase
+    .from('wallet_balances')
+    .select('*')
+    .eq('user_id', userId);
+
+  if (error) {
+    console.error('Error fetching balances:', error);
+    return WALLET_BALANCES_ARRAY;
+  }
+
+  return data?.map(row => ({
+    currency: row.currency as WalletBalance['currency'],
+    amount: row.amount,
+  })) ?? [];
+};
+
+export const fetchTransactions = async (): Promise<Transaction[]> => {
+  const userId = await getCurrentUserId();
+  const { data, error } = await supabase
+    .from('transactions')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(50);
+
+  if (error) {
+    console.error('Error fetching transactions:', error);
+    return TRANSACTIONS;
+  }
+
+  return data?.map(row => ({
+    id: row.id,
+    type: row.type as Transaction['type'],
+    currency: row.currency as Transaction['currency'],
+    amount: row.amount,
+    status: row.status as Transaction['status'],
+    createdAt: row.created_at,
+    description: row.description ?? '',
+  })) ?? [];
+};
+
+export const useBalances = () => useQuery<WalletBalance[]>({
+  queryKey: ['balances'],
+  queryFn: fetchBalances,
+  staleTime: 1000 * 60 * 2,
+});
+
+export const useTransactions = () => useQuery<Transaction[]>({
+  queryKey: ['transactions'],
+  queryFn: fetchTransactions,
+  staleTime: 1000 * 60,
+});
+
 export const fetchConversations = async (): Promise<Conversation[]> => {
-  const { data, error } = await supabase.from('conversations').select('*').order('updated_at', { ascending: false });
+  const userId = await getCurrentUserId();
+  const { data, error } = await supabase.from('conversations').select('*').contains('participants', [userId]).order('updated_at', { ascending: false });
   if (error) {
     await new Promise(r => setTimeout(r, API_DELAY));
     return CONVERSATIONS;
   }
   return data?.map((row: ConvRow) => {
-    const participantId = row.participants.find((p: string) => p !== 'u1') || row.participants[0] || 'u2';
+    const participantId = row.participants.find((p: string) => p !== userId) || row.participants[0] || 'u2';
     return {
       id: row.id,
       name: row.is_group ? undefined : row.name ?? 'Contact',
@@ -35,7 +159,7 @@ export const fetchConversations = async (): Promise<Conversation[]> => {
       groupDescription: row.is_group ? 'Group conversation' : undefined,
       participants: row.participants as string[],
       isGroup: row.is_group,
-      adminIds: row.is_group ? (row.admin_ids as string[] ?? ['u1']) : undefined,
+      adminIds: row.is_group ? (row.admin_ids as string[] ?? [userId]) : undefined,
       muteNotifications: row.mute_notifications ?? false,
       lastMessage: row.last_message ?? '',
       lastMessageTime: row.updated_at,
@@ -113,11 +237,12 @@ export const fetchMessages = async (convoId: string, cursor?: string, limit: num
 
 export const sendMessage = async (variables: [string, Partial<Message>]): Promise<Message> => {
   const [convoId, message] = variables;
+  const userId = await getCurrentUserId();
   const { data, error } = await supabase
     .from('messages')
     .insert({
       conversation_id: convoId,
-      user_id: 'u1',
+      user_id: userId,
       content: message.content,
       type: message.type || 'text',
       status: 'sent',
@@ -132,7 +257,7 @@ export const sendMessage = async (variables: [string, Partial<Message>]): Promis
   if (error) throw error;
   return {
     ...data,
-    senderId: 'u1',
+    senderId: userId,
     receiverId: 'u2',
     status: (data.status as Message['status']) || 'sent',
     read: data.status === 'read',
@@ -160,23 +285,25 @@ export const trackMessageStatus = async (messageId: string, status: 'delivered' 
 };
 
 export const markConversationAsRead = async (conversationId: string) => {
+  const userId = await getCurrentUserId();
   const { error } = await supabase
     .from('messages')
     .update({ status: 'read', read_at: new Date().toISOString() })
     .eq('conversation_id', conversationId)
     .neq('status', 'read')
-    .neq('user_id', 'u1'); // not own messages
+    .neq('user_id', userId); // not own messages
   if (error) throw error;
 };
 
 // Pinning
 export const pinMessage = async (conversationId: string, messageId: string) => {
+  const userId = await getCurrentUserId();
   const { error } = await supabase
     .from('messages')
     .update({
       is_pinned: true,
       pinned_at: new Date().toISOString(),
-      pinned_by: 'u1',
+      pinned_by: userId,
     })
     .eq('id', messageId);
 
@@ -271,6 +398,7 @@ export const searchMessages = async (convoId: string, query: string): Promise<Me
 
 // Forward message to another conversation
 export const forwardMessage = async (messageId: string, targetConvoId: string): Promise<Message> => {
+  const userId = await getCurrentUserId();
   const { data: originalMsg } = await supabase
     .from('messages')
     .select('*')
@@ -282,7 +410,7 @@ export const forwardMessage = async (messageId: string, targetConvoId: string): 
     .from('messages')
     .insert({
       conversation_id: targetConvoId,
-      user_id: 'u1',
+      user_id: userId,
       content: `Forwarded: ${originalMsg.content.substring(0, 100)}${originalMsg.content.length > 100 ? '...' : ''}`,
       type: originalMsg.type || 'text',
       status: 'sent',
@@ -299,6 +427,7 @@ export const forwardMessage = async (messageId: string, targetConvoId: string): 
 };
 
 export const getPinnedMessages = async (conversationId: string): Promise<Message[]> => {
+  const userId = await getCurrentUserId();
   const { data, error } = await supabase
     .from('messages')
     .select('*')
@@ -310,7 +439,7 @@ export const getPinnedMessages = async (conversationId: string): Promise<Message
   return data?.map((row: MsgRow) => ({
     id: row.id,
     senderId: row.user_id,
-    receiverId: 'u1',
+    receiverId: userId,
     content: row.content,
     type: (row.type as 'text' | 'image' | 'voice' | 'redpacket' | 'payment' | 'sticker') || 'text',
     mediaUrl: row.media_url || undefined,
@@ -337,12 +466,13 @@ export const usePinnedMessages = (conversationId: string) => {
 };
 
 export const createConversation = async (participantId: string): Promise<Conversation> => {
+  const userId = await getCurrentUserId();
   const { data, error } = await supabase
     .from('conversations')
     .insert({
       is_group: false,
       name: participantId, // Will update with real name later
-      participants: ['u1', participantId],
+      participants: [userId, participantId],
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       unread_count: 0,
@@ -368,13 +498,14 @@ export const createConversation = async (participantId: string): Promise<Convers
 };
 
 export const createGroupConversation = async (name: string, memberIds: string[]): Promise<Conversation> => {
+  const userId = await getCurrentUserId();
   const { data, error } = await supabase
     .from('conversations')
     .insert({
       is_group: true,
       name,
-      participants: ['u1', ...memberIds],
-      admin_ids: ['u1'],
+      participants: [userId, ...memberIds],
+      admin_ids: [userId],
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
       unread_count: 0,
@@ -391,7 +522,7 @@ export const createGroupConversation = async (name: string, memberIds: string[])
     groupAvatar: '/group-avatar.svg',
     groupDescription: 'New group chat',
     participants: data.participants,
-    adminIds: data.admin_ids as string[] ?? ['u1'],
+    adminIds: data.admin_ids as string[] ?? [userId],
     lastMessage: '',
     lastMessageTime: data.created_at,
     unreadCount: 0,
@@ -697,6 +828,7 @@ export const useSendMessage = () => {
 export const usePosts = () => useQuery<Post[]>({
   queryKey: ['posts'],
   queryFn: async () => {
+    const userId = await getCurrentUserId();
     const { data, error } = await supabase.from('posts').select('*').order('created_at', { ascending: false }).limit(20);
     if (error) return POSTS;
     return data.map((row: PostRow) => ({
@@ -704,8 +836,8 @@ export const usePosts = () => useQuery<Post[]>({
       authorId: row.user_id,
       author: {
         id: row.user_id,
-        name: row.user_id === 'u1' ? 'You' : 'User',
-        username: row.user_id === 'u1' ? 'you' : 'user',
+        name: row.user_id === userId ? 'You' : 'User',
+        username: row.user_id === userId ? 'you' : 'user',
         avatar: '/placeholder.svg',
         bio: '',
         followers: 0,
@@ -717,7 +849,7 @@ export const usePosts = () => useQuery<Post[]>({
       image: row.image || undefined,
       commentCount: row.comment_count,
       shares: row.shares ?? 0,
-      liked: (row.liked_by as string[] ?? []).includes('u1'),
+      liked: (row.liked_by as string[] ?? []).includes(userId),
       createdAt: row.created_at,
       groupId: row.group_id || undefined,
     } as Post));
@@ -728,8 +860,9 @@ export const useCreatePost = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (postData: Partial<Post>) => {
+      const userId = await getCurrentUserId();
       const { data, error } = await supabase.from('posts').insert({
-        user_id: 'u1',
+        user_id: userId,
         content: postData.content,
         image: postData.image,
         likes: 0,
@@ -739,9 +872,9 @@ export const useCreatePost = () => {
       if (error) throw error;
       return {
         id: data!.id,
-        authorId: 'u1',
+        authorId: userId,
         author: {
-          id: 'u1',
+          id: userId,
           name: 'You',
           username: 'you',
           avatar: '/placeholder.svg',
@@ -769,14 +902,15 @@ export const useTogglePostLike = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (postId: string) => {
+      const userId = await getCurrentUserId();
       const { data: post } = await supabase.from('posts').select('*').eq('id', postId).single();
       if (!post) throw new Error('Post not found');
       const currentLikedBy = post.liked_by as string[] || [];
-      const isLiked = currentLikedBy.includes('u1');
+      const isLiked = currentLikedBy.includes(userId);
       const newLikes = isLiked ? post.likes - 1 : post.likes + 1;
       const newLikedBy = isLiked
-        ? currentLikedBy.filter(id => id !== 'u1')
-        : [...currentLikedBy, 'u1'];
+        ? currentLikedBy.filter(id => id !== userId)
+        : [...currentLikedBy, userId];
       const { data: updatedPost } = await supabase
         .from('posts')
         .update({ likes: newLikes, liked_by: newLikedBy })
@@ -795,11 +929,12 @@ export const useAddComment = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ([postId, comment]: [string, Partial<Message>]) => {
+      const userId = await getCurrentUserId();
       const { data, error } = await supabase
         .from('posts_comments')
         .insert({
           post_id: postId,
-          user_id: 'u1',
+          user_id: userId,
           content: comment.content,
           type: comment.type || 'text',
         })
@@ -816,9 +951,94 @@ export const useAddComment = () => {
   });
 };
 
+export type StoryRow = Database['public']['Tables']['stories']['Row'];
+
+export const fetchStories = async (): Promise<Story[]> => {
+  const userId = await getCurrentUserId();
+  const { data, error } = await supabase
+    .from('stories')
+    .select('*, profiles:user_id(*)')
+    .gt('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error('Error fetching stories:', error);
+    await new Promise(r => setTimeout(r, API_DELAY));
+    return STORIES;
+  }
+
+  return data?.map((row: StoryRow & { profiles?: ProfileRow }) => ({
+    id: row.id,
+    userId: row.user_id,
+    user: row.profiles ? {
+      id: row.profiles.id,
+      name: row.profiles.name,
+      username: row.profiles.username || row.profiles.name,
+      avatar: row.profiles.avatar_url || '/placeholder.svg',
+      bio: row.profiles.bio || '',
+      followers: row.profiles.followers,
+      following: row.profiles.following,
+      isOnline: row.profiles.is_online,
+      joinedAt: row.profiles.joined_at,
+    } : { id: row.user_id, name: 'User', username: 'user', avatar: '/placeholder.svg', bio: '', followers: 0, following: 0, isOnline: true, joinedAt: new Date().toISOString() },
+    image: row.image_url,
+    caption: row.caption || '',
+    viewed: false,
+    createdAt: row.created_at,
+  })) || [];
+};
+
+export const createStory = async (imageUrl: string, caption?: string): Promise<Story> => {
+  const userId = await getCurrentUserId();
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+  const { data, error } = await supabase
+    .from('stories')
+    .insert({
+      user_id: userId,
+      image_url: imageUrl,
+      caption: caption || 'Shared a new moment',
+      expires_at: expiresAt,
+    })
+    .select('*, profiles:user_id(*)')
+    .single();
+
+  if (error) throw error;
+
+  const row = data as StoryRow & { profiles?: ProfileRow };
+
+  return {
+    id: row.id,
+    userId: row.user_id,
+    user: row.profiles ? {
+      id: row.profiles.id,
+      name: row.profiles.name,
+      username: row.profiles.username || row.profiles.name,
+      avatar: row.profiles.avatar_url || '/placeholder.svg',
+      bio: row.profiles.bio || '',
+      followers: row.profiles.followers,
+      following: row.profiles.following,
+      isOnline: row.profiles.is_online,
+      joinedAt: row.profiles.joined_at,
+    } : { id: row.user_id, name: 'User', username: 'user', avatar: '/placeholder.svg', bio: '', followers: 0, following: 0, isOnline: true, joinedAt: new Date().toISOString() },
+    image: row.image_url,
+    caption: row.caption || '',
+    viewed: false,
+    createdAt: row.created_at,
+  };
+};
+
 export const useStories = () => useQuery<Story[]>({
   queryKey: ['stories'],
-  queryFn: () => STORIES,
+  queryFn: fetchStories,
+});
+
+export const useCreateStory = () => useMutation({
+  mutationFn: ({ imageUrl, caption }: { imageUrl: string; caption?: string }) =>
+    createStory(imageUrl, caption),
+  onSuccess: () => {
+    queryClient.invalidateQueries({ queryKey: ['stories'] });
+  },
 });
 
 export const useWallet = () => useQuery<{ balances: WalletBalance[]; transactions: Transaction[] }>({
@@ -835,6 +1055,117 @@ export const useNotifications = () => useQuery<Notification[]>({
   queryKey: ['notifications'],
   queryFn: () => NOTIFICATIONS,
   refetchInterval: 30 * 1000,
+});
+
+// Search users
+export const searchUsers = async (query: string): Promise<User[]> => {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .or(`name.ilike.%${query}%,username.ilike.%${query}%,bio.ilike.%${query}%`)
+    .limit(10);
+
+  if (error) {
+    console.error('Error searching users:', error);
+    return [];
+  }
+
+  return data?.map(row => ({
+    id: row.id,
+    name: row.name,
+    username: row.username || row.name,
+    avatar: row.avatar_url || '/placeholder.svg',
+    bio: row.bio || '',
+    followers: row.followers || 0,
+    following: row.following || 0,
+    isOnline: row.is_online || false,
+    joinedAt: row.joined_at,
+  })) ?? [];
+};
+
+// Search posts
+export const searchPosts = async (query: string): Promise<Post[]> => {
+  const { data, error } = await supabase
+    .from('posts')
+    .select('*, profiles:user_id(*)')
+    .ilike('content', `%${query}%`)
+    .limit(10);
+
+  if (error) {
+    console.error('Error searching posts:', error);
+    return [];
+  }
+
+  return (data as unknown as (PostRow & { profiles: ProfileRow })[])?.map(row => ({
+    id: row.id,
+    authorId: row.user_id,
+    content: row.content,
+    author: {
+      id: row.profiles?.id || '',
+      name: row.profiles?.name || 'Unknown',
+      username: row.profiles?.username || 'unknown',
+      avatar: row.profiles?.avatar_url || '/placeholder.svg',
+      bio: '',
+      followers: 0,
+      following: 0,
+      isOnline: false,
+      joinedAt: '',
+    },
+    likes: row.likes || 0,
+    comments: [],
+    commentCount: row.comment_count || 0,
+    shares: row.shares || 0,
+    liked: false,
+    image: row.image || undefined,
+    createdAt: row.created_at,
+  })) ?? [];
+};
+
+// Search groups
+export const searchGroups = async (query: string): Promise<Group[]> => {
+  const { data, error } = await supabase
+    .from('groups')
+    .select('*, group_members (user_id)')
+    .or(`name.ilike.%${query}%,description.ilike.%${query}%`)
+    .limit(10);
+
+  if (error) {
+    console.error('Error searching groups:', error);
+    return [];
+  }
+
+  return data?.map(row => ({
+    id: row.id,
+    name: row.name ?? 'Group',
+    description: row.description ?? '',
+    memberCount: row.group_members?.length || 0,
+    category: row.category || 'General',
+    avatar: row.avatar_url || '/group-avatar.svg',
+    isJoined: false,
+    isPrivate: row.is_private ?? false,
+    createdAt: row.created_at,
+  })) ?? [];
+};
+
+export const useSearchUsers = (query: string) => useQuery({
+  queryKey: ['search', 'users', query],
+  queryFn: () => searchUsers(query),
+  enabled: query.length >= 2,
+  staleTime: 1000 * 60,
+});
+
+export const useSearchPosts = (query: string) => useQuery({
+  queryKey: ['search', 'posts', query],
+  queryFn: () => searchPosts(query),
+  enabled: query.length >= 2,
+  staleTime: 1000 * 60,
+});
+
+export const useSearchGroups = (query: string) => useQuery({
+  queryKey: ['search', 'groups', query],
+  queryFn: () => searchGroups(query),
+  enabled: query.length >= 2,
+  staleTime: 1000 * 60,
 });
 
 // REAL-TIME SUBSCRIPTIONS (Supabase PostgreSQL Changes)
@@ -863,11 +1194,12 @@ export const subscribeToTypingStatus = (conversationId: string, callback: (paylo
 };
 
 export const broadcastTyping = async (conversationId: string, isTyping: boolean) => {
+  const userId = await getCurrentUserId();
   const channel = supabase.channel(`typing:${conversationId}`);
   await channel.send({
     type: 'broadcast',
     event: 'typing',
-    payload: { userId: 'u1', isTyping },
+    payload: { userId, isTyping },
   });
 };
 

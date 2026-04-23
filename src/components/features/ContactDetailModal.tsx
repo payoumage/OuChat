@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Contact } from '@/types';
 import { useToggleFriendStarred } from '@/lib/useContacts';
+import { formatDate, formatNumber } from '@/lib/utils';
 
 interface ContactDetailModalProps {
     isOpen: boolean;
@@ -35,24 +36,24 @@ const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
     };
 
     return (
-        <div className="fixed inset-0 z-50 flex flex-col bg-[hsl(220,30%,7%)]">
+        <div className="fixed inset-0 z-50 flex flex-col bg-background/95 backdrop-blur-xl animate-in slide-in-from-right duration-300">
             {selectedMomentUrl && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => onMomentSelect(null)}>
-                    <div className="glass rounded-3xl w-full max-w-lg overflow-hidden" onClick={e => e.stopPropagation()}>
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 animate-in fade-in duration-200" onClick={() => onMomentSelect(null)}>
+                    <div className="glass rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
                         <img
                             src={selectedMomentUrl}
                             alt="Moment"
-                            className="w-full h-full object-cover max-h-[80vh]"
+                            className="w-full h-auto object-contain max-h-[80vh]"
                             referrerPolicy="no-referrer"
                         />
-                        <div className="p-4 text-left">
-                            <p className="text-sm font-semibold text-foreground">Moment preview</p>
+                        <div className="p-6 bg-secondary/30">
+                            <p className="text-sm font-bold text-foreground">Moment preview</p>
                             <p className="text-xs text-muted-foreground mt-1">Tap anywhere to close</p>
                         </div>
                     </div>
                 </div>
             )}
-            <div className="relative h-56 flex-shrink-0">
+            <div className="relative h-64 flex-shrink-0">
                 {c.moments ? (
                     <img
                         src={c.moments}
@@ -61,128 +62,153 @@ const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
                         referrerPolicy="no-referrer"
                     />
                 ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-green-900/80 via-blue-900/80 to-slate-900/80" />
+                    <div className="w-full h-full bg-gradient-to-br from-primary/80 via-blue-600/80 to-indigo-900/80" />
                 )}
-                <div className="absolute inset-0 bg-gradient-to-t from-[hsl(220,30%,7%)] to-transparent" />
+                <div className="absolute inset-0 bg-gradient-to-t from-background via-background/20 to-transparent" />
                 <button
                     onClick={onClose}
                     title="Close contact details"
-                    className="absolute top-4 left-4 w-10 h-10 rounded-full bg-black/40 backdrop-blur-sm flex items-center justify-center text-white"
+                    className="absolute top-6 left-6 w-10 h-10 rounded-xl bg-black/40 backdrop-blur-md flex items-center justify-center text-white hover:bg-black/60 transition-all active:scale-95 shadow-lg"
                     aria-label="Close contact details"
                 >
-                    <X size={18} />
+                    <X size={20} />
                 </button>
-                <div className="absolute bottom-4 left-4 flex items-end gap-3">
-                    <div className="relative">
+                <div className="absolute bottom-6 left-6 flex items-end gap-4">
+                    <div className="relative group">
                         <img
                             src={c.user?.avatar || ''}
                             alt={c.user?.name || ''}
-                            className="w-20 h-20 rounded-2xl border-3 border-background object-cover shadow-xl"
+                            className="w-24 h-24 rounded-3xl border-4 border-background object-cover shadow-2xl transition-transform group-hover:scale-105"
                             referrerPolicy="no-referrer"
                         />
                         {c.user?.isOnline && (
-                            <div className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-green-500 border-2 border-background" />
+                            <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-green-500 border-4 border-background shadow-lg" />
                         )}
                     </div>
                     <div className="pb-1">
-                        <h2 className="text-xl font-bold text-white">{c.nickname || c.user?.name || ''}</h2>
-                        {c.nickname && <p className="text-xs text-white/60">{c.user?.name}</p>}
-                        <p className="text-xs text-white/60">{c.user?.username}</p>
+                        <div className="flex items-center gap-2">
+                            <h2 className="text-2xl font-bold text-foreground">{c.nickname || c.user?.name || ''}</h2>
+                            {c.isFavorite && <Star size={16} className="text-yellow-400 fill-yellow-400" />}
+                        </div>
+                        {c.nickname && <p className="text-sm text-muted-foreground font-medium">{c.user?.name}</p>}
+                        <p className="text-xs text-primary font-bold mt-0.5">@{c.user?.username}</p>
                     </div>
                 </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
-                <div className="px-4 py-4 space-y-4">
+            <div className="flex-1 overflow-y-auto custom-scrollbar">
+                <div className="px-6 py-6 space-y-6 max-w-2xl mx-auto">
                     {c.user?.bio && (
-                        <div className="glass rounded-2xl p-4">
-                            <p className="text-sm text-foreground/80 leading-relaxed">{c.user.bio}</p>
+                        <div className="glass rounded-3xl p-5 border border-border/50">
+                            <p className="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-3">About</p>
+                            <p className="text-sm text-foreground/90 leading-relaxed font-medium">{c.user.bio}</p>
                         </div>
                     )}
 
-                    <div className="glass rounded-2xl divide-y divide-border/50">
-                        <div className="flex items-center gap-3 px-4 py-3">
-                            <MapPin size={15} className="text-muted-foreground flex-shrink-0" />
-                            <span className="text-sm text-foreground">{c.region || 'Unknown'}</span>
+                    <div className="glass rounded-3xl overflow-hidden border border-border/50 divide-y divide-border/50">
+                        <div className="flex items-center gap-4 px-5 py-4 hover:bg-secondary/20 transition-colors">
+                            <div className="w-8 h-8 rounded-xl bg-blue-500/10 flex items-center justify-center text-blue-500">
+                                <MapPin size={16} />
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-bold text-muted-foreground uppercase">Region</p>
+                                <p className="text-sm font-semibold text-foreground">{c.region || 'Unknown'}</p>
+                            </div>
                         </div>
-                        <div className="flex items-center gap-3 px-4 py-3">
-                            <Users size={15} className="text-muted-foreground flex-shrink-0" />
-                            <span className="text-sm text-foreground">{(c.user?.followers || 0).toLocaleString()} followers</span>
+                        <div className="flex items-center gap-4 px-5 py-4 hover:bg-secondary/20 transition-colors">
+                            <div className="w-8 h-8 rounded-xl bg-purple-500/10 flex items-center justify-center text-purple-500">
+                                <Users size={16} />
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-bold text-muted-foreground uppercase">Popularity</p>
+                                <p className="text-sm font-semibold text-foreground">{formatNumber(c.user?.followers || 0)} followers</p>
+                            </div>
                         </div>
-                        <div className="flex items-center gap-3 px-4 py-3">
-                            <Bookmark size={15} className="text-muted-foreground flex-shrink-0" />
-                            <span className="text-sm text-foreground">Friends since {c.friendSince ? new Date(c.friendSince).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : 'Unknown'}</span>
+                        <div className="flex items-center gap-4 px-5 py-4 hover:bg-secondary/20 transition-colors">
+                            <div className="w-8 h-8 rounded-xl bg-green-500/10 flex items-center justify-center text-green-500">
+                                <Bookmark size={16} />
+                            </div>
+                            <div>
+                                <p className="text-[10px] font-bold text-muted-foreground uppercase">Friendship</p>
+                                <p className="text-sm font-semibold text-foreground">Since {c.friendSince ? formatDate(c.friendSince) : 'Unknown'}</p>
+                            </div>
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-3 gap-4">
                         <button
                             onClick={() => navigate('/chat', { state: { userId: c.user?.id || '', name: c.user?.name || '' } })}
-                            className="flex flex-col items-center gap-2 p-4 glass rounded-2xl hover:bg-secondary/60 transition-colors"
+                            className="flex flex-col items-center gap-2 p-4 glass rounded-3xl hover:bg-secondary/60 transition-all active:scale-95 group border border-border/50"
                             aria-label="Message contact"
                         >
-                            <div className="w-11 h-11 rounded-2xl gradient-green flex items-center justify-center">
-                                <MessageCircle size={18} className="text-white" />
+                            <div className="w-12 h-12 rounded-2xl bg-primary flex items-center justify-center text-white shadow-lg group-hover:shadow-primary/30 transition-all">
+                                <MessageCircle size={20} />
                             </div>
-                            <span className="text-xs font-medium text-foreground">Message</span>
+                            <span className="text-xs font-bold text-foreground">Message</span>
                         </button>
                         <button
                             onClick={() => { toast.success(`Calling ${c.user?.name || c.nickname || 'contact'}...`); onClose(); }}
-                            className="flex flex-col items-center gap-2 p-4 glass rounded-2xl hover:bg-secondary/60 transition-colors"
+                            className="flex flex-col items-center gap-2 p-4 glass rounded-3xl hover:bg-secondary/60 transition-all active:scale-95 group border border-border/50"
                             aria-label="Call contact"
                         >
-                            <div className="w-11 h-11 rounded-2xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center">
-                                <Phone size={18} className="text-blue-400" />
+                            <div className="w-12 h-12 rounded-2xl bg-blue-500 flex items-center justify-center text-white shadow-lg group-hover:shadow-blue-500/30 transition-all">
+                                <Phone size={20} />
                             </div>
-                            <span className="text-xs font-medium text-foreground">Call</span>
+                            <span className="text-xs font-bold text-foreground">Call</span>
                         </button>
                         <button
                             onClick={() => { toast.success(`Starting video call with ${c.user?.name || c.nickname || 'contact'}...`); onClose(); }}
-                            className="flex flex-col items-center gap-2 p-4 glass rounded-2xl hover:bg-secondary/60 transition-colors"
+                            className="flex flex-col items-center gap-2 p-4 glass rounded-3xl hover:bg-secondary/60 transition-all active:scale-95 group border border-border/50"
                             aria-label="Video call contact"
                         >
-                            <div className="w-11 h-11 rounded-2xl bg-purple-500/20 border border-purple-500/30 flex items-center justify-center">
-                                <Video size={18} className="text-purple-400" />
+                            <div className="w-12 h-12 rounded-2xl bg-purple-500 flex items-center justify-center text-white shadow-lg group-hover:shadow-purple-500/30 transition-all">
+                                <Video size={20} />
                             </div>
-                            <span className="text-xs font-medium text-foreground">Video</span>
+                            <span className="text-xs font-bold text-foreground">Video</span>
                         </button>
                     </div>
 
-                    <div className="glass rounded-2xl divide-y divide-border/50">
+                    <div className="glass rounded-3xl overflow-hidden border border-border/50 divide-y divide-border/50 mb-8">
                         <button
                             onClick={toggleFavorite}
-                            className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-secondary/40 transition-colors"
+                            className="w-full flex items-center justify-between px-6 py-4 hover:bg-secondary/40 transition-colors group"
                             aria-label="Toggle starred contact"
                         >
-                            <div className="flex items-center gap-3">
-                                <Star size={15} className={c.isFavorite ? 'text-yellow-400 fill-yellow-400' : 'text-muted-foreground'} />
-                                <span className="text-sm text-foreground">Starred Contact</span>
+                            <div className="flex items-center gap-4">
+                                <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition-colors ${c.isFavorite ? 'bg-yellow-400/10 text-yellow-400' : 'bg-secondary text-muted-foreground'}`}>
+                                    <Star size={16} className={c.isFavorite ? 'fill-yellow-400' : ''} />
+                                </div>
+                                <span className="text-sm font-semibold text-foreground">Starred Contact</span>
                             </div>
-                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${c.isFavorite ? 'border-green-500 bg-green-500' : 'border-border'}`}>
-                                {c.isFavorite && <Check size={11} className="text-white" />}
+                            <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all ${c.isFavorite ? 'border-primary bg-primary scale-110' : 'border-border'}`}>
+                                {c.isFavorite && <Check size={12} className="text-white font-bold" />}
                             </div>
                         </button>
                         <button
                             onClick={() => c.moments ? onMomentSelect(c.moments) : toast.info('No moments available')}
-                            className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-secondary/40 transition-colors"
+                            className="w-full flex items-center justify-between px-6 py-4 hover:bg-secondary/40 transition-colors group"
                             aria-label="View moments"
                         >
-                            <div className="flex items-center gap-3">
-                                <QrCode size={15} className="text-muted-foreground" />
-                                <span className="text-sm text-foreground">View Moments</span>
+                            <div className="flex items-center gap-4">
+                                <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
+                                    <QrCode size={16} />
+                                </div>
+                                <span className="text-sm font-semibold text-foreground">View Moments</span>
                             </div>
-                            <ChevronRight size={14} className="text-muted-foreground" />
+                            <ChevronRight size={16} className="text-muted-foreground group-hover:text-foreground transition-colors" />
                         </button>
                         <button
                             onClick={() => { toast.info('Contact settings coming soon!'); onClose(); }}
-                            className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-secondary/40 transition-colors"
+                            className="w-full flex items-center justify-between px-6 py-4 hover:bg-secondary/40 transition-colors group"
                             aria-label="Contact settings"
                         >
-                            <div className="flex items-center gap-3">
-                                <Settings2 size={15} className="text-muted-foreground" />
-                                <span className="text-sm text-foreground">Contact Settings</span>
+                            <div className="flex items-center gap-4">
+                                <div className="w-8 h-8 rounded-xl bg-secondary text-muted-foreground flex items-center justify-center">
+                                    <Settings2 size={16} />
+                                </div>
+                                <span className="text-sm font-semibold text-foreground">Contact Settings</span>
                             </div>
-                            <ChevronRight size={14} className="text-muted-foreground" />
+                            <ChevronRight size={16} className="text-muted-foreground group-hover:text-foreground transition-colors" />
                         </button>
                     </div>
                 </div>

@@ -1,9 +1,68 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, memo } from 'react';
 import { useConversations } from '@/lib/api';
 import { Conversation } from '@/types';
-import { Search, Paperclip, X, MessageSquare, UserPlus, AlertCircle, RefreshCw } from 'lucide-react';
+import { Search, Paperclip, X, MessageSquare, UserPlus, AlertCircle, RefreshCw, ChevronRight } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from 'sonner';
+import { formatChatTime } from '@/lib/utils';
+
+interface ChatItemProps {
+  convo: Conversation;
+  onSelect: (convo: Conversation) => void;
+}
+
+const ChatItem = memo(({ convo, onSelect }: ChatItemProps) => {
+  const name = convo.isGroup ? (convo.groupName || 'Group Chat') : (convo.participant?.name ?? 'Unknown');
+  const avatar = convo.isGroup ? (convo.groupAvatar || '/group-avatar.svg') : (convo.participant?.avatar || '/placeholder.svg');
+
+  return (
+    <button
+      onClick={() => onSelect(convo)}
+      className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-secondary/40 transition-all group active:scale-[0.98]"
+    >
+      <div className="relative flex-shrink-0">
+        <img
+          src={avatar}
+          alt={name}
+          className="w-12 h-12 rounded-2xl object-cover shadow-sm group-hover:shadow-md transition-shadow"
+          referrerPolicy="no-referrer"
+        />
+        {!convo.isGroup && (convo.participant?.isOnline ?? false) && (
+          <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-green-500 border-2 border-background shadow-sm" />
+        )}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="flex items-center justify-between mb-0.5">
+          <p className={`text-sm font-bold truncate transition-colors ${convo.unreadCount > 0 ? 'text-foreground' : 'text-foreground/80 group-hover:text-foreground'}`}>
+            {name}
+          </p>
+          <span className="text-[10px] font-medium text-muted-foreground/70 flex-shrink-0 ml-2 uppercase tracking-tight">
+            {formatChatTime(convo.lastMessageTime)}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          {convo.lastMessage && convo.lastMessage.startsWith('opt_') && (
+            <Paperclip size={10} className="text-muted-foreground/60 flex-shrink-0" />
+          )}
+          <p className={`text-xs truncate transition-colors ${convo.unreadCount > 0 ? 'text-foreground/70 font-semibold' : 'text-muted-foreground/80 group-hover:text-muted-foreground'}`}>
+            {convo.lastMessage}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-col items-end gap-1.5 ml-1">
+        {convo.unreadCount > 0 ? (
+          <div className="px-1.5 py-0.5 min-w-[18px] h-[18px] rounded-full bg-primary text-[10px] text-white flex items-center justify-center font-bold shadow-sm animate-in zoom-in-50 duration-200">
+            {convo.unreadCount > 99 ? '99+' : convo.unreadCount}
+          </div>
+        ) : (
+          <ChevronRight size={14} className="text-muted-foreground/30 group-hover:text-foreground/50 transition-colors" />
+        )}
+      </div>
+    </button>
+  );
+});
+
+ChatItem.displayName = 'ChatItem';
 
 interface ChatListProps {
   search: string;
@@ -29,22 +88,6 @@ export default function ChatList({
     [search, conversations]
   );
   const totalUnread = conversations.reduce((acc, c) => acc + c.unreadCount, 0);
-
-  const formatTime = (dateStr: string) => {
-    if (!dateStr) return '';
-    const date = new Date(dateStr);
-    const now = new Date();
-    const diff = now.getTime() - date.getTime();
-    const day = 24 * 60 * 60 * 1000;
-
-    if (diff < day) {
-      return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-    } else if (diff < 7 * day) {
-      return date.toLocaleDateString('en-US', { weekday: 'short' });
-    } else {
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    }
-  };
 
   if (isLoading) {
     return (
@@ -114,7 +157,11 @@ export default function ChatList({
           type="text"
           placeholder="Search messages..."
           value={search}
-          onChange={e => onSearchChange(e.target.value)}
+          onChange={e => {
+            const value = e.target.value;
+            const timeoutId = setTimeout(() => onSearchChange(value), 200);
+            return () => clearTimeout(timeoutId);
+          }}
           className="w-full bg-secondary border border-border rounded-2xl pl-10 pr-4 py-3 text-sm text-foreground placeholder-muted-foreground outline-none focus:border-primary/50 transition-colors"
         />
       </div>
@@ -129,21 +176,30 @@ export default function ChatList({
 
       {/* Online users strip */}
       {conversations.some(c => c.participant?.isOnline ?? false) && (
-        <div className="glass rounded-2xl p-3">
-          <p className="text-xs text-muted-foreground mb-2.5 px-1">Online now</p>
-          <div className="flex gap-3 overflow-x-auto scrollbar-thin">
+        <div className="glass rounded-2xl p-3 shadow-sm hover:shadow-md transition-shadow">
+          <p className="text-[11px] font-bold text-muted-foreground mb-3 px-1 flex items-center gap-1.5 uppercase tracking-wider">
+            <div className="w-1 h-1 rounded-full bg-green-500 animate-pulse" />
+            Online now
+          </p>
+          <div className="flex gap-4 overflow-x-auto scrollbar-hide pb-1">
             {conversations.filter(c => c.participant?.isOnline ?? false).map(c => (
-              <button key={c.id} onClick={() => onSelectConvo(c)} className="flex flex-col items-center gap-1.5 flex-shrink-0">
+              <button
+                key={c.id}
+                onClick={() => onSelectConvo(c)}
+                className="flex flex-col items-center gap-2 flex-shrink-0 group active:scale-95 transition-transform"
+              >
                 <div className="relative">
                   <img
                     src={c.participant?.avatar || '/placeholder.svg'}
                     alt={c.participant?.name ?? 'Contact'}
-                    className="w-12 h-12 rounded-full object-cover border-2 border-green-500/40"
+                    className="w-12 h-12 rounded-2xl object-cover border-2 border-transparent group-hover:border-green-500/30 transition-all shadow-sm"
                     referrerPolicy="no-referrer"
                   />
-                  <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-green-500 border-2 border-background" />
+                  <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full bg-green-500 border-2 border-background shadow-sm" />
                 </div>
-                <span className="text-[10px] text-muted-foreground">{(c.participant?.name ?? 'Contact').split(' ')[0]}</span>
+                <span className="text-[10px] font-bold text-muted-foreground/80 group-hover:text-foreground transition-colors max-w-[50px] truncate">
+                  {(c.participant?.name ?? 'Contact').split(' ')[0]}
+                </span>
               </button>
             ))}
           </div>
@@ -151,67 +207,40 @@ export default function ChatList({
       )}
 
       {/* Conversation list */}
-      <div className="glass rounded-2xl overflow-hidden">
-        <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-          <h2 className="font-semibold text-sm text-foreground">Messages</h2>
+      <div className="glass rounded-2xl overflow-hidden shadow-sm border-border/40">
+        <div className="px-4 py-3 border-b border-border/50 flex items-center justify-between bg-secondary/10">
+          <h2 className="font-bold text-xs text-foreground/70 uppercase tracking-widest">Messages</h2>
+          {conversations.length > 0 && (
+            <span className="text-[10px] font-bold text-muted-foreground/50 bg-secondary/40 px-2 py-0.5 rounded-full">
+              {conversations.length} total
+            </span>
+          )}
         </div>
-        <div className="divide-y divide-border/50">
+        <div className="divide-y divide-border/30">
           {filtered.length === 0 ? (
-            <div className="p-8 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-secondary mx-auto flex items-center justify-center text-muted-foreground">
-                <MessageSquare size={20} />
+            <div className="p-10 text-center space-y-4">
+              <div className="w-16 h-16 rounded-3xl bg-secondary/50 mx-auto flex items-center justify-center text-muted-foreground/30 shadow-inner">
+                <MessageSquare size={28} strokeWidth={1.5} />
               </div>
-              <div>
-                <p className="text-sm font-medium text-foreground">No conversations found</p>
-                <p className="text-xs text-muted-foreground">Try a different search or start a new chat</p>
+              <div className="max-w-[200px] mx-auto">
+                <p className="text-sm font-bold text-foreground/80">No conversations</p>
+                <p className="text-xs text-muted-foreground/60 mt-1 leading-relaxed">We couldn't find any chats matching your search.</p>
+                <button
+                  onClick={() => toast.info('New chat modal opens here')}
+                  className="mt-4 px-4 py-2 bg-primary text-primary-foreground rounded-xl text-sm font-medium hover:opacity-90 transition-opacity"
+                >
+                  Start New Chat
+                </button>
               </div>
             </div>
           ) : (
-            filtered.map(convo => {
-              const name = convo.isGroup ? (convo.groupName || 'Group Chat') : (convo.participant?.name ?? 'Unknown');
-              const avatar = convo.isGroup ? (convo.groupAvatar || '/group-avatar.svg') : (convo.participant?.avatar || '/placeholder.svg');
-
-              return (
-                <button
-                  key={convo.id}
-                  onClick={() => onSelectConvo(convo)}
-                  className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-secondary/40 transition-colors"
-                >
-                  <div className="relative flex-shrink-0">
-                    <img
-                      src={avatar}
-                      alt={name}
-                      className="w-12 h-12 rounded-full object-cover"
-                      referrerPolicy="no-referrer"
-                    />
-                    {!convo.isGroup && (convo.participant?.isOnline ?? false) && (
-                      <div className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-green-500 border-2 border-background" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-0.5">
-                      <p className={`text-sm font-semibold truncate ${convo.unreadCount > 0 ? 'text-foreground' : 'text-foreground/80'}`}>
-                        {name}
-                      </p>
-                      <span className="text-[11px] text-muted-foreground flex-shrink-0 ml-2">{formatTime(convo.lastMessageTime)}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {convo.lastMessage && convo.lastMessage.startsWith('opt_') && (
-                        <Paperclip size={10} className="text-muted-foreground flex-shrink-0" />
-                      )}
-                      <p className={`text-xs truncate ${convo.unreadCount > 0 ? 'text-foreground/70 font-medium' : 'text-muted-foreground'}`}>
-                        {convo.lastMessage}
-                      </p>
-                    </div>
-                  </div>
-                  {convo.unreadCount > 0 && (
-                    <div className="flex-shrink-0 w-5 h-5 rounded-full gradient-green flex items-center justify-center">
-                      <span className="text-[10px] font-bold text-white">{convo.unreadCount}</span>
-                    </div>
-                  )}
-                </button>
-              );
-            })
+            filtered.map(convo => (
+              <ChatItem
+                key={convo.id}
+                convo={convo}
+                onSelect={onSelectConvo}
+              />
+            ))
           )}
         </div>
       </div>

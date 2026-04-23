@@ -1,6 +1,6 @@
-import { WalletBalance, Message } from '@/types';
+import { WalletBalance, Message, Transaction, User, Post, Conversation, Group, Notification, Contact, Story } from '@/types';
 
-export const CURRENT_USER = {
+export const CURRENT_USER: User = {
   id: 'current-user-id',
   name: 'Adint.',
   username: '@adint',
@@ -10,22 +10,9 @@ export const CURRENT_USER = {
   following: 89,
   isOnline: true,
   joinedAt: '2024-01-15T10:30:00Z',
-} as const;
-
-export const WALLET_BALANCES = {
-  USDT: 1245.50,
-  ETH: 0.45,
-  BTC: 0.012,
-  USD: 56.78
 };
 
-export const WALLET_BALANCES_ARRAY: WalletBalance[] = [
-  { currency: 'USD', amount: 56.78, symbol: '$', flag: '🇺🇸', color: 'blue' },
-  { currency: 'BDT', amount: 12450.50, symbol: '৳', flag: '🇧🇩', color: 'green' },
-  { currency: 'CNY', amount: 850.00, symbol: '¥', flag: '🇨🇳', color: 'red' },
-];
-
-export const USERS = [
+export const USERS: User[] = [
   CURRENT_USER,
   {
     id: 'u2',
@@ -72,12 +59,160 @@ export const USERS = [
     joinedAt: '2024-01-28',
   },
 ];
-export const POSTS = [];
-export const CONVERSATIONS = [];
-export const MESSAGES: Record<string, Message[]> = {};
-export const GROUPS = [];
-// Removed duplicate NOTIFICATIONS declaration
-export const STORIES = [];
+
+export const WALLET_BALANCES = {
+  USDT: 1245.50,
+  ETH: 0.45,
+  BTC: 0.012,
+  USD: 56.78
+};
+
+export const WALLET_BALANCES_ARRAY: WalletBalance[] = [
+  { currency: 'USD', amount: 56.78, symbol: '$', flag: '🇺🇸', color: 'blue' },
+  { currency: 'BDT', amount: 12450.50, symbol: '৳', flag: '🇧🇩', color: 'green' },
+  { currency: 'CNY', amount: 850.00, symbol: '¥', flag: '🇨🇳', color: 'red' },
+];
+
+export const POSTS: Post[] = [
+  {
+    id: 'p1',
+    authorId: 'u2',
+    author: USERS[1],
+    content: 'Just explored the new financial district in Shanghai. The growth here is insane! 🏙️',
+    commentCount: 45,
+    likes: 892,
+    shares: 124,
+    liked: false,
+    image: 'https://images.unsplash.com/photo-1548919973-5dea5846f669?w=800&fit=crop',
+    createdAt: '2024-10-05T09:00:00Z',
+    type: 'business',
+    tags: ['Shanghai', 'Finance', 'Travel'],
+    views: 12400,
+  },
+  {
+    id: 'p2',
+    authorId: 'u3',
+    author: USERS[2],
+    content: 'New UI kit for OuChat is almost ready. Focus on accessibility and clean glassmorphism. What do you think? ✨',
+    commentCount: 156,
+    likes: 2341,
+    shares: 450,
+    liked: true,
+    createdAt: '2024-10-06T14:30:00Z',
+    type: 'text',
+    tags: ['UX', 'Design', 'OuChat'],
+    views: 45000,
+  }
+];
+
+export const CONVERSATIONS: Conversation[] = [
+  {
+    id: 'conv1',
+    participants: ['current-user-id', 'u2'],
+    isGroup: false,
+    participant: USERS[1],
+    lastMessage: 'The exchange rate looks good today!',
+    lastMessageTime: '2024-10-06T16:45:00Z',
+    unreadCount: 2,
+  },
+  {
+    id: 'conv2',
+    participants: ['current-user-id', 'u4'],
+    isGroup: false,
+    participant: USERS[3],
+    lastMessage: 'Sent you the project files.',
+    lastMessageTime: '2024-10-06T10:20:00Z',
+    unreadCount: 0,
+  },
+  {
+    id: 'conv3',
+    name: 'Finance Squad',
+    participants: ['current-user-id', 'u2', 'u5'],
+    isGroup: true,
+    groupName: 'Finance Squad',
+    groupAvatar: 'https://images.unsplash.com/photo-1526303328184-97596f51a058?w=150&fit=crop',
+    lastMessage: 'Li Wei: Check out the new rates',
+    lastMessageTime: '2024-10-05T18:30:00Z',
+    unreadCount: 5,
+  }
+];
+
+export const MESSAGES: Record<string, Message[]> = {
+  'conv1': [
+    {
+      id: 'm1',
+      senderId: 'u2',
+      receiverId: 'current-user-id',
+      content: 'Hey Adint, how is the project going?',
+      status: 'read',
+      createdAt: '2024-10-06T16:40:00Z',
+      read: true,
+    },
+    {
+      id: 'm2',
+      senderId: 'current-user-id',
+      receiverId: 'u2',
+      content: 'Going great! Working on the wallet integration.',
+      status: 'read',
+      createdAt: '2024-10-06T16:42:00Z',
+      read: true,
+    },
+    {
+      id: 'm3',
+      senderId: 'u2',
+      receiverId: 'current-user-id',
+      content: 'The exchange rate looks good today!',
+      status: 'delivered',
+      createdAt: '2024-10-06T16:45:00Z',
+      read: false,
+    }
+  ]
+};
+
+export const GROUPS: Group[] = [
+  {
+    id: 'g1',
+    name: 'Finance Squad',
+    description: 'Discussing the latest in fintech and global markets.',
+    avatar: 'https://images.unsplash.com/photo-1526303328184-97596f51a058?w=150&fit=crop',
+    memberCount: 156,
+    isJoined: true,
+    category: 'Finance',
+    posts: 1240,
+  },
+  {
+    id: 'g2',
+    name: 'New York Designers',
+    description: 'A community for creative minds in NYC.',
+    avatar: 'https://images.unsplash.com/photo-1558591710-4b4a1ae0f04d?w=150&fit=crop',
+    memberCount: 3201,
+    isJoined: false,
+    category: 'Design',
+    posts: 8900,
+  }
+];
+
+export const STORIES: Story[] = [
+  {
+    id: 's1',
+    userId: 'u2',
+    user: USERS[1],
+    image: 'https://images.unsplash.com/photo-1514565131-fce0801e5785?w=400&h=700&fit=crop',
+    caption: 'Shanghai nights ✨',
+    viewed: false,
+    createdAt: '2024-10-06T20:00:00Z',
+  },
+  {
+    id: 's2',
+    userId: 'u3',
+    user: USERS[2],
+    image: 'https://images.unsplash.com/photo-1496442226666-8d4d0e62e6e9?w=400&h=700&fit=crop',
+    caption: 'Central Park morning walk 🌳',
+    viewed: true,
+    createdAt: '2024-10-06T08:30:00Z',
+  }
+];
+
 export const TRANSACTIONS: Transaction[] = [
   {
     id: 'tx1',
@@ -157,7 +292,7 @@ export const NOTIFICATIONS: Notification[] = [
   {
     id: 'n3',
     type: 'transaction',
-    from: { name: 'System', avatar: '/api.dicebear.com/7.x/avataaars/svg?seed=system' },
+    from: { name: 'System', avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=system' },
     message: 'Your withdrawal of ৳2000 is pending verification',
     createdAt: '2024-10-05T11:20:00Z',
     read: false,
