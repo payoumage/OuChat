@@ -1,23 +1,42 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { useLocalStorage } from '@/hooks/use-local-storage';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import QRCodeGenerator from '@/components/ui/qr-code-generator';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Post, User, Notification, Transaction, WalletBalance, Currency, Contact } from '@/types';
+import { Transaction, Currency, Contact } from '@/types';
+
+type WalletModal = 'topup' | 'send' | 'withdraw' | 'exchange';
+
+import { useAuth } from '@/hooks/useAuth';
+import { useLanguage } from '@/hooks/useLanguage';
 import {
-  CURRENT_USER, POSTS, WALLET_BALANCES_ARRAY as WALLET_BALANCES, TRANSACTIONS, CONTACTS, EXCHANGE_RATES, NOTIFICATIONS
-} from '@/constants/mockData';
+  useCurrentUser,
+  useUserPosts,
+  useTransactions,
+  useContacts,
+  useNotifications,
+  useMarkAllNotificationsRead,
+  useMarkNotificationRead,
+  useUpdateBalance,
+  useAddTransaction,
+  useUpdateProfile,
+  useUploadFile,
+  getCurrentUserId,
+  useSettings,
+  useUpdateSettings,
+  useBalances
+} from '@/lib/api';
+
 import {
   MapPin, Calendar, Edit3, Users, Heart, Wallet, Grid, Bookmark,
   Share2, Settings, LogOut, Camera, QrCode, X, Copy, Shield,
   Bell, Lock, Globe, Moon, HelpCircle, ChevronRight, Star,
   Award, Zap, TrendingUp, Eye, EyeOff, Languages, UserCheck,
   Gift, Plus, ArrowDownLeft, ArrowUpRight, RefreshCw, CheckCircle,
-  Clock, XCircle
+  Clock, XCircle, Loader2, ArrowUp, Image as ImageIcon
 } from 'lucide-react';
 import FeedPost from '@/components/features/FeedPost';
 import { toast } from 'sonner';
-import { useAppStore } from '@/store';
-import { useWallet } from '@/hooks/useWallet';
+
+import { formatCurrency, formatChatTime, timeAgo, formatNumber } from '@/lib/utils';
 
 type ProfileTab = 'posts' | 'saved' | 'media' | 'wallet' | 'friends' | 'notifications';
 
@@ -38,6 +57,15 @@ const MOMENT_IMAGES = [
   'https://images.unsplash.com/photo-1533073526757-2c8ca1df9f1c?w=200&h=200&fit=crop',
   'https://images.unsplash.com/photo-1614680376573-df3480f0c6ff?w=200&h=200&fit=crop',
 ];
+
+const EXCHANGE_RATES: Record<string, number> = {
+  'USD_BDT': 110.5,
+  'BDT_USD': 1 / 110.5,
+  'USD_CNY': 7.24,
+  'CNY_USD': 1 / 7.24,
+  'BDT_CNY': 7.24 / 110.5,
+  'CNY_BDT': 110.5 / 7.24,
+};
 
 const SETTINGS_SECTIONS = [
   {
@@ -67,48 +95,130 @@ const SETTINGS_SECTIONS = [
   }
 ];
 
+const TAB_CONFIG: { id: ProfileTab; label: string; icon: typeof Grid }[] = [
+  { id: 'posts', label: 'Posts', icon: Grid },
+  { id: 'media', label: 'Media', icon: ImageIcon },
+  { id: 'saved', label: 'Saved', icon: Bookmark },
+  { id: 'wallet', label: 'Wallet', icon: Wallet },
+  { id: 'friends', label: 'Friends', icon: Users },
+  { id: 'notifications', label: 'Alerts', icon: Bell },
+];
+
 const ProfilePage = () => {
   const [activeTab, setActiveTab] = useState<ProfileTab>('posts');
   const [showQR, setShowQR] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [balanceVisible, setBalanceVisible] = useState(true);
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [selectedMomentIndex, setSelectedMomentIndex] = useState<number | null>(null);
+  const [showScrollTop, setShowScrollTop] = useState(false);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
 
-  const {
-    balances,
-    transactions,
-    notifications,
-    walletModal,
-    walletAmount,
-    selectedCurrency,
-    walletFromCurrency,
-    walletToCurrency,
-    setWalletModal,
-    setWalletAmount,
-    setSelectedCurrency,
-    setWalletFromCurrency,
-    setWalletToCurrency,
-    topUp,
-    send,
-    withdraw,
-    exchange,
-    closeModal: closeWalletModal,
-    exchangePreview
-  } = useWallet();
+  const { signOut } = useAuth();
+  const { language, setLanguage } = useLanguage();
+  const { data: currentUser, isLoading: userLoading } = useCurrentUser();
+  const { data: userPosts = [], isLoading: postsLoading } = useUserPosts(currentUser?.id);
+  const { data: contacts = [], isLoading: contactsLoading } = useContacts();
+  const { data: balancesData, isLoading: balancesLoading } = useBalances();
+  const { data: transactionsData = [], isLoading: transactionsLoading } = useTransactions();
+  const balances = useMemo(() => balancesData || [], [balancesData]);
+  const transactions = useMemo(() => transactionsData || [], [transactionsData]);
+  const isLoading = userLoading || postsLoading || contactsLoading || balancesLoading || transactionsLoading;
 
-  const { addTransaction, updateBalance, markAllRead } = useAppStore();
+  const updateBalance = useUpdateBalance();
+  const addTransaction = useAddTransaction();
+  const markNotificationRead = useMarkNotificationRead();
+  const markAllNotificationsRead = useMarkAllNotificationsRead();
+  const { data: notifications = [] } = useNotifications();
+
+  const [activeSettingPanel, setActiveSettingPanel] = useState<string | null>(null);
+
+  const defaultPrivacy = {
+    showOnlineStatus: true,
+    showLastSeen: true,
+    allowFriendRequests: true,
+    profileVisible: true,
+  };
+  const { data: privacySettings = defaultPrivacy } = useSettings('privacy_settings', defaultPrivacy);
+  const updatePrivacySettings = useUpdateSettings('privacy_settings');
+
+  const defaultNotifications = {
+    pushEnabled: true,
+    emailEnabled: true,
+    messagePreview: true,
+    soundEnabled: true,
+  };
+  const { data: notificationSettings = defaultNotifications } = useSettings('notification_settings', defaultNotifications);
+  const updateNotificationSettings = useUpdateSettings('notification_settings');
+
+  const defaultAppearance = {
+    theme: 'dark' as const,
+    compactMode: false,
+    animationsEnabled: true,
+    balanceVisible: true,
+  };
+  const { data: appearanceSettings = defaultAppearance } = useSettings('appearance_settings', defaultAppearance);
+  const updateAppearanceSettings = useUpdateSettings('appearance_settings');
+  const balanceVisible = appearanceSettings.balanceVisible;
+
+  const toggleBalanceVisibility = useCallback(() => {
+    updateAppearanceSettings.mutate({
+      ...appearanceSettings,
+      balanceVisible: !balanceVisible
+    });
+  }, [appearanceSettings, balanceVisible, updateAppearanceSettings]);
+
+  const defaultPreferences = {
+    primary_currency: 'BDT' as Currency,
+    language: 'en' as const,
+  };
+  const { data: userPreferences = defaultPreferences } = useSettings('user_preferences', defaultPreferences);
+  const updatePreferences = useUpdateSettings('user_preferences');
+  const primaryCurrency = userPreferences.primary_currency;
+
+  const defaultSecurity = {
+    twoFactorEnabled: false,
+    pinEnabled: false,
+    biometricEnabled: false,
+  };
+  const { data: securitySettings = defaultSecurity } = useSettings('security_settings', defaultSecurity);
+  const updateSecuritySettings = useUpdateSettings('security_settings');
 
   const [walletRecipient, setWalletRecipient] = useState<Contact | null>(null);
 
-  const [profileName, setProfileName] = useLocalStorage('profile-name', CURRENT_USER.name);
-  const [profileBio, setProfileBio] = useLocalStorage('profile-bio', CURRENT_USER.bio);
-  const [coverImage, setCoverImage] = useLocalStorage('profile-cover', null as string | null);
+  const [profileName, setProfileName] = useState<string>('');
+  const [profileBio, setProfileBio] = useState<string>('');
+  const coverImage = currentUser?.cover_url;
   const [searchFriends, setSearchFriends] = useState('');
 
-  // Loading states (removed fake loading since data is real)
-  // Removed redundant isLoading
+  const [walletAmount, setWalletAmount] = useState('');
+  const [selectedCurrency, setSelectedCurrency] = useState<Currency>('USD');
+  const [walletModal, setWalletModal] = useState<WalletModal | null>(null);
+  const [walletFromCurrency, setWalletFromCurrency] = useState<Currency>('USD');
+  const [walletToCurrency, setWalletToCurrency] = useState<Currency>('BDT');
+
+  const closeWalletModal = useCallback(() => setWalletModal(null), []);
+
+  // Scroll listener for back-to-top + sticky header
+  useEffect(() => {
+    const handleScroll = () => {
+      setShowScrollTop(window.scrollY > 400);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  useEffect(() => {
+    if (currentUser) {
+      setProfileName(currentUser.name);
+      setProfileBio(currentUser.bio);
+    }
+  }, [currentUser]);
+
+  // Reset search when leaving friends tab
+  useEffect(() => {
+    if (activeTab !== 'friends') setSearchFriends('');
+  }, [activeTab]);
 
   const downloadTransactionsCSV = () => {
     const csvContent = 'Type,Currency,Amount,Description,Status,Date\n' +
@@ -125,12 +235,12 @@ const ProfilePage = () => {
     toast.success('Wallet history exported!');
   };
 
-  const markAllNotificationsRead = () => {
-    useAppStore.getState().markAllRead();
+  const handleMarkAllRead = () => {
+    markAllNotificationsRead.mutate();
     toast.success('All notifications marked as read');
   };
 
-  const filteredFriends = CONTACTS.filter(c =>
+  const filteredFriends = contacts.filter(c =>
     c.user.name.toLowerCase().includes(searchFriends.toLowerCase()) ||
     c.nickname?.toLowerCase().includes(searchFriends.toLowerCase())
   );
@@ -143,15 +253,14 @@ const ProfilePage = () => {
   }, 0);
 
   const completedTx = transactions.filter(t => t.status === 'completed').length;
-  const selectedWalletBalance = balances.find(b => b.currency === selectedCurrency) ?? balances[0];
-  const walletExchangePreview = () => {
+  const walletExchangePreview = useMemo(() => {
     const value = Number(walletAmount);
     if (!value || isNaN(value) || walletFromCurrency === walletToCurrency) return null;
     const rate = EXCHANGE_RATES[`${walletFromCurrency}_${walletToCurrency}`] ?? 0;
     return +(value * rate).toFixed(2);
-  };
+  }, [walletAmount, walletFromCurrency, walletToCurrency]);
 
-  const postCount = POSTS.length;
+  const postCount = userPosts.length;
   const txCount = transactions.filter(t => t.status === 'completed').length;
   const xpPercent = Math.min(100, (txCount * 10 + postCount * 5) % 100);
   const level = Math.floor((txCount * 10 + postCount * 5) / 100) + 1;
@@ -180,21 +289,17 @@ const ProfilePage = () => {
       return;
     }
 
-    const currentBalance = balances.find(b => b.currency === selectedCurrency)?.amount ?? 0;
-    updateBalance(selectedCurrency, currentBalance, amount);
-    const tx = {
-      id: `t_${Date.now()}`,
+    updateBalance.mutate({ currency: selectedCurrency, delta: amount });
+    addTransaction.mutate({
       type: 'topup' as const,
       currency: selectedCurrency,
       amount,
       description: `Top up ${selectedCurrency} wallet`,
-      status: 'completed',
-      createdAt: new Date().toISOString(),
-    };
-    addTransaction(tx);
+      status: 'completed' as const,
+    });
     toast.success(`Added ${selectedCurrency} funds successfully`);
     closeWalletModal();
-  }, [walletAmount, selectedCurrency, balances, updateBalance, addTransaction, closeWalletModal]);
+  }, [walletAmount, selectedCurrency, updateBalance, addTransaction, closeWalletModal]);
 
   const handleWalletSend = useCallback(() => {
     const amount = Number(walletAmount);
@@ -211,19 +316,14 @@ const ProfilePage = () => {
       toast.error('Insufficient balance');
       return;
     }
-
-    const currentBalance = sourceBalance.amount;
-    updateBalance(selectedCurrency, currentBalance, -amount);
-    const tx = {
-      id: `t_${Date.now()}`,
+    updateBalance.mutate({ currency: selectedCurrency, delta: -amount });
+    addTransaction.mutate({
       type: 'send' as const,
       currency: selectedCurrency,
       amount,
       description: `Sent to ${walletRecipient?.user?.name || 'contact'}`,
       status: 'completed' as const,
-      createdAt: new Date().toISOString(),
-    };
-    addTransaction(tx);
+    });
     toast.success(`Sent ${selectedCurrency} funds to ${walletRecipient?.user?.name || 'contact'}`);
     closeWalletModal();
   }, [walletAmount, walletRecipient, selectedCurrency, balances, updateBalance, addTransaction, closeWalletModal]);
@@ -239,19 +339,14 @@ const ProfilePage = () => {
       toast.error('Insufficient balance');
       return;
     }
-
-    const currentBalance = sourceBalance.amount;
-    updateBalance(selectedCurrency, currentBalance, -amount);
-    const tx = {
-      id: `t_${Date.now()}`,
+    updateBalance.mutate({ currency: selectedCurrency, delta: -amount });
+    addTransaction.mutate({
       type: 'withdraw' as const,
       currency: selectedCurrency,
       amount,
       description: `Withdrawn from ${selectedCurrency} wallet`,
       status: 'completed' as const,
-      createdAt: new Date().toISOString(),
-    };
-    addTransaction(tx);
+    });
     toast.success(`Withdrew ${selectedCurrency} funds successfully`);
     closeWalletModal();
   }, [walletAmount, selectedCurrency, balances, updateBalance, addTransaction, closeWalletModal]);
@@ -270,14 +365,12 @@ const ProfilePage = () => {
     }
     const converted = +(amount * rate).toFixed(2);
 
-    const currentFromBalance = sourceBalance.amount;
-    updateBalance(walletFromCurrency, currentFromBalance, -amount);
+    updateBalance.mutate({ currency: walletFromCurrency, delta: -amount });
     const targetBalance = balances.find(b => b.currency === walletToCurrency);
     if (targetBalance) {
-      updateBalance(walletToCurrency, targetBalance.amount, converted);
+      updateBalance.mutate({ currency: walletToCurrency, delta: converted });
     }
-    const tx = {
-      id: `t_${Date.now()}`,
+    addTransaction.mutate({
       type: 'exchange' as const,
       currency: walletFromCurrency,
       amount,
@@ -285,15 +378,13 @@ const ProfilePage = () => {
       targetAmount: converted,
       description: `Exchanged ${walletFromCurrency} → ${walletToCurrency}`,
       status: 'completed' as const,
-      createdAt: new Date().toISOString(),
-    };
-    addTransaction(tx);
+    });
     toast.success(`Converted ${walletFromCurrency} to ${walletToCurrency}`);
     closeWalletModal();
   }, [walletAmount, walletFromCurrency, walletToCurrency, balances, updateBalance, addTransaction, closeWalletModal]);
 
   const handleShareProfile = async () => {
-    const shareUrl = `https://ouchat.app/${CURRENT_USER.username.replace('@', '')}`;
+    const shareUrl = `https://ouchat.app/${currentUser?.username?.replace('@', '') || ''}`;
     try {
       await navigator.clipboard.writeText(shareUrl);
       toast.success('Profile link copied!');
@@ -302,20 +393,361 @@ const ProfilePage = () => {
     }
   };
 
-  const handleCoverUpload = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      setCoverImage(reader.result as string);
+  const updateProfileMutation = useUpdateProfile();
+  const uploadFileMutation = useUploadFile();
+
+  const handleCoverChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const path = `${currentUser?.id}/cover_${Date.now()}.png`;
+      const url = await uploadFileMutation.mutateAsync({
+        bucket: 'profiles',
+        path,
+        file
+      });
+
+      await updateProfileMutation.mutateAsync({ cover_url: url });
       toast.success('Cover photo updated!');
-    };
-    reader.readAsDataURL(file);
+    } catch (error) {
+      console.error('Upload error:', error);
+      toast.error('Failed to upload image');
+    }
   };
 
-  const handleSaveProfile = useCallback(() => {
-    // Persisted via useLocalStorage
-    setShowEditProfile(false);
-    toast.success('Profile updated & saved!');
-  }, [setShowEditProfile]);
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const userId = await getCurrentUserId();
+      const path = `${userId}/avatar_${Date.now()}.png`;
+      const url = await uploadFileMutation.mutateAsync({
+        bucket: 'avatars',
+        path,
+        file
+      });
+
+      await updateProfileMutation.mutateAsync({ avatar: url });
+      toast.success('Avatar updated!');
+    } catch (error) {
+      console.error('Upload error:', error);
+      toast.error('Failed to upload image');
+    }
+  };
+
+  const handleSaveProfile = useCallback(async () => {
+    try {
+      await updateProfileMutation.mutateAsync({
+        name: profileName,
+        bio: profileBio,
+        avatar: currentUser?.avatar,
+      });
+      setShowEditProfile(false);
+      toast.success('Profile updated successfully!');
+    } catch (error) {
+      console.error('Error updating profile:', error);
+      toast.error('Failed to update profile');
+    }
+  }, [profileName, profileBio, currentUser, updateProfileMutation]);
+
+  const handleSignOut = useCallback(async () => {
+    await signOut();
+    toast.success('Logged out successfully!');
+  }, [signOut]);
+
+  const scrollToTop = () => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // ── Loading Skeleton ──────────────────────────────────────────
+  if (isLoading && !currentUser) {
+    return (
+      <div className="space-y-5 pb-24" ref={mainRef}>
+        <div className="glass rounded-2xl overflow-hidden">
+          <Skeleton className="h-48 w-full rounded-none" />
+          <div className="px-4 pb-4">
+            <div className="flex items-end justify-between -mt-10 mb-3">
+              <Skeleton className="w-20 h-20 rounded-2xl" />
+            </div>
+            <Skeleton className="h-6 w-40 mb-2" />
+            <Skeleton className="h-4 w-24 mb-4" />
+            <div className="grid grid-cols-4 gap-2">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-16 rounded-xl" />
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="glass rounded-2xl p-4 space-y-3">
+          <Skeleton className="h-5 w-32" />
+          <div className="grid grid-cols-3 gap-2">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Skeleton key={i} className="h-20 rounded-xl" />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ── Settings Panels ───────────────────────────────────────────
+  const renderPrivacySettings = () => (
+    <div className="space-y-4 animate-in slide-in-from-right duration-300">
+      <div className="flex items-center gap-3 mb-2">
+        <button onClick={() => setActiveSettingPanel(null)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground" aria-label="Close privacy settings">
+          <ChevronRight size={16} className="rotate-180" />
+        </button>
+        <h3 className="font-bold text-lg">Privacy Settings</h3>
+      </div>
+      <div className="glass rounded-2xl overflow-hidden divide-y divide-border/30">
+        {[
+          { key: 'showOnlineStatus', label: 'Show Online Status', desc: 'Let others see when you are active' },
+          { key: 'showLastSeen', label: 'Show Last Seen', desc: 'Display your last active time' },
+          { key: 'allowFriendRequests', label: 'Allow Friend Requests', desc: 'Receive requests from anyone' },
+          { key: 'profileVisible', label: 'Profile Visibility', desc: 'Make your profile public' },
+        ].map((item) => (
+          <div key={item.key} className="flex items-center justify-between p-4">
+            <div>
+              <p className="text-sm font-medium">{item.label}</p>
+              <p className="text-[11px] text-muted-foreground">{item.desc}</p>
+            </div>
+            <button
+              onClick={() => updatePrivacySettings.mutate({ ...privacySettings, [item.key]: !privacySettings[item.key as keyof typeof privacySettings] })}
+              className={`w-10 h-5 rounded-full relative transition-colors ${privacySettings[item.key as keyof typeof privacySettings] ? 'bg-primary' : 'bg-secondary'}`}
+              aria-label={`Toggle ${item.label}`}
+            >
+              <div className={`absolute top-1 w-3 h-3 rounded-full bg-white transition-all ${privacySettings[item.key as keyof typeof privacySettings] ? 'left-6' : 'left-1'}`} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderSecuritySettings = () => (
+    <div className="space-y-4 animate-in slide-in-from-right duration-300">
+      <div className="flex items-center gap-3 mb-2">
+        <button onClick={() => setActiveSettingPanel(null)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground" aria-label="Close security settings">
+          <ChevronRight size={16} className="rotate-180" />
+        </button>
+        <h3 className="font-bold text-lg">Security Settings</h3>
+      </div>
+      <div className="glass rounded-2xl overflow-hidden divide-y divide-border/30">
+        {[
+          { key: 'twoFactorEnabled', label: 'Two-Factor Authentication', desc: 'Secure your account with 2FA' },
+          { key: 'pinEnabled', label: 'App PIN Lock', desc: 'Require PIN to open the app' },
+          { key: 'biometricEnabled', label: 'Biometric Unlock', desc: 'Use FaceID or Fingerprint' },
+        ].map((item) => (
+          <div key={item.key} className="flex items-center justify-between p-4">
+            <div>
+              <p className="text-sm font-medium">{item.label}</p>
+              <p className="text-[11px] text-muted-foreground">{item.desc}</p>
+            </div>
+            <button
+              onClick={() => updateSecuritySettings.mutate({ ...securitySettings, [item.key]: !securitySettings[item.key as keyof typeof securitySettings] })}
+              className={`w-10 h-5 rounded-full relative transition-colors ${securitySettings[item.key as keyof typeof securitySettings] ? 'bg-primary' : 'bg-secondary'}`}
+              aria-label={`Toggle ${item.label}`}
+            >
+              <div className={`absolute top-1 w-3 h-3 rounded-full bg-white transition-all ${securitySettings[item.key as keyof typeof securitySettings] ? 'left-6' : 'left-1'}`} />
+            </button>
+          </div>
+        ))}
+        <button className="w-full text-left p-4 hover:bg-secondary/40 transition-colors">
+          <p className="text-sm font-medium text-red-400">Change Password</p>
+          <p className="text-[11px] text-muted-foreground">Last changed 3 months ago</p>
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderNotificationSettings = () => (
+    <div className="space-y-4 animate-in slide-in-from-right duration-300">
+      <div className="flex items-center gap-3 mb-2">
+        <button onClick={() => setActiveSettingPanel(null)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground" aria-label="Close notification settings">
+          <ChevronRight size={16} className="rotate-180" />
+        </button>
+        <h3 className="font-bold text-lg">Notifications</h3>
+      </div>
+      <div className="glass rounded-2xl overflow-hidden divide-y divide-border/30">
+        {[
+          { key: 'pushEnabled', label: 'Push Notifications', desc: 'Receive alerts on your device' },
+          { key: 'emailEnabled', label: 'Email Alerts', desc: 'Get updates in your inbox' },
+          { key: 'messagePreview', label: 'Message Preview', desc: 'Show content in notifications' },
+          { key: 'soundEnabled', label: 'Notification Sound', desc: 'Play sound for new messages' },
+        ].map((item) => (
+          <div key={item.key} className="flex items-center justify-between p-4">
+            <div>
+              <p className="text-sm font-medium">{item.label}</p>
+              <p className="text-[11px] text-muted-foreground">{item.desc}</p>
+            </div>
+            <button
+              onClick={() => updateNotificationSettings.mutate({ ...notificationSettings, [item.key]: !notificationSettings[item.key as keyof typeof notificationSettings] })}
+              className={`w-10 h-5 rounded-full relative transition-colors ${notificationSettings[item.key as keyof typeof notificationSettings] ? 'bg-primary' : 'bg-secondary'}`}
+              aria-label={`Toggle ${item.label}`}
+            >
+              <div className={`absolute top-1 w-3 h-3 rounded-full bg-white transition-all ${notificationSettings[item.key as keyof typeof notificationSettings] ? 'left-6' : 'left-1'}`} />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderLanguageSettings = () => (
+    <div className="space-y-4 animate-in slide-in-from-right duration-300">
+      <div className="flex items-center gap-3 mb-2">
+        <button onClick={() => setActiveSettingPanel(null)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground" aria-label="Close language settings">
+          <ChevronRight size={16} className="rotate-180" />
+        </button>
+        <h3 className="font-bold text-lg">Language & Region</h3>
+      </div>
+      <div className="glass rounded-2xl overflow-hidden divide-y divide-border/30">
+        {(
+          [
+            { code: 'en', label: 'English', sub: 'United States' },
+            { code: 'bn', label: 'Bengali', sub: 'Bangladesh' },
+            { code: 'cn', label: 'Chinese', sub: 'China' },
+          ] as const
+        ).map((lang) => (
+          <button
+            key={lang.code}
+            onClick={() => {
+              setLanguage(lang.code);
+              toast.success(`Language changed to ${lang.label}`);
+            }}
+            className="w-full flex items-center justify-between p-4 hover:bg-secondary/40 transition-colors"
+          >
+            <div>
+              <p className="text-sm font-medium">{lang.label}</p>
+              <p className="text-[11px] text-muted-foreground">{lang.sub}</p>
+            </div>
+            {language === lang.code && <CheckCircle size={16} className="text-primary" />}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderAppearanceSettings = () => (
+    <div className="space-y-4 animate-in slide-in-from-right duration-300">
+      <div className="flex items-center gap-3 mb-2">
+        <button onClick={() => setActiveSettingPanel(null)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground" aria-label="Close appearance settings">
+          <ChevronRight size={16} className="rotate-180" />
+        </button>
+        <h3 className="font-bold text-lg">Appearance</h3>
+      </div>
+      <div className="glass rounded-2xl overflow-hidden divide-y divide-border/30">
+        <div className="p-4">
+          <p className="text-sm font-medium mb-3">Theme</p>
+          <div className="grid grid-cols-3 gap-2">
+            {(['light', 'dark', 'system'] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => updateAppearanceSettings.mutate({ ...appearanceSettings, theme: t })}
+                className={`py-2 rounded-xl border text-xs font-medium capitalize transition-all ${appearanceSettings.theme === t ? 'bg-primary border-primary text-white shadow-lg shadow-primary/20' : 'bg-secondary/50 border-border text-muted-foreground'}`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex items-center justify-between p-4">
+          <div>
+            <p className="text-sm font-medium">Compact Mode</p>
+            <p className="text-[11px] text-muted-foreground">Show more content at once</p>
+          </div>
+          <button
+            onClick={() => updateAppearanceSettings.mutate({ ...appearanceSettings, compactMode: !appearanceSettings.compactMode })}
+            className={`w-10 h-5 rounded-full relative transition-colors ${appearanceSettings.compactMode ? 'bg-primary' : 'bg-secondary'}`}
+          >
+            <div className={`absolute top-1 w-3 h-3 rounded-full bg-white transition-all ${appearanceSettings.compactMode ? 'left-6' : 'left-1'}`} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderCurrencySettings = () => (
+    <div className="space-y-4 animate-in slide-in-from-right duration-300">
+      <div className="flex items-center gap-3 mb-2">
+        <button onClick={() => setActiveSettingPanel(null)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground">
+          <ChevronRight size={16} className="rotate-180" />
+        </button>
+        <h3 className="font-bold text-lg">Currency Display</h3>
+      </div>
+      <div className="glass rounded-2xl overflow-hidden divide-y divide-border/30">
+        {(['USD', 'BDT', 'CNY'] as Currency[]).map((curr) => (
+          <button
+            key={curr}
+            onClick={() => {
+              updatePreferences.mutate({ ...userPreferences, primary_currency: curr });
+              toast.success(`Primary currency set to ${curr}`);
+            }}
+            className="w-full flex items-center justify-between p-4 hover:bg-secondary/40 transition-colors"
+          >
+            <div>
+              <p className="text-sm font-medium">{curr}</p>
+              <p className="text-[11px] text-muted-foreground">{curr === 'BDT' ? 'Bangladeshi Taka' : curr === 'USD' ? 'US Dollar' : 'Chinese Yuan'}</p>
+            </div>
+            {primaryCurrency === curr && <CheckCircle size={16} className="text-primary" />}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderHelpCenter = () => (
+    <div className="space-y-4 animate-in slide-in-from-right duration-300">
+      <div className="flex items-center gap-3 mb-2">
+        <button onClick={() => setActiveSettingPanel(null)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground" aria-label="Close help center">
+          <ChevronRight size={16} className="rotate-180" />
+        </button>
+        <h3 className="font-bold text-lg">Help Center</h3>
+      </div>
+      <div className="glass rounded-2xl overflow-hidden divide-y divide-border/30">
+        {[
+          { label: 'FAQs', sub: 'Frequently asked questions' },
+          { label: 'Contact Support', sub: 'Talk to our team' },
+          { label: 'Terms of Service', sub: 'Our legal agreement' },
+          { label: 'Privacy Policy', sub: 'How we use your data' },
+        ].map((item) => (
+          <button key={item.label} className="w-full text-left p-4 hover:bg-secondary/40 transition-colors">
+            <p className="text-sm font-medium">{item.label}</p>
+            <p className="text-[11px] text-muted-foreground">{item.sub}</p>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderReferralProgram = () => (
+    <div className="space-y-4 animate-in slide-in-from-right duration-300">
+      <div className="flex items-center gap-3 mb-2">
+        <button onClick={() => setActiveSettingPanel(null)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground" aria-label="Close referral program">
+          <ChevronRight size={16} className="rotate-180" />
+        </button>
+        <h3 className="font-bold text-lg">Referral Program</h3>
+      </div>
+      <div className="glass rounded-2xl p-6 text-center space-y-4 bg-gradient-to-br from-primary/10 to-blue-500/10 border-primary/20">
+        <div className="w-16 h-16 rounded-2xl bg-primary/20 text-primary flex items-center justify-center mx-auto">
+          <Gift size={32} />
+        </div>
+        <div>
+          <h4 className="font-bold text-lg">Invite Friends & Earn</h4>
+          <p className="text-xs text-muted-foreground max-w-[200px] mx-auto mt-1">Get ৳200 for every friend who joins and completes their first transfer.</p>
+        </div>
+        <div className="bg-secondary/50 rounded-xl p-3 flex items-center justify-between border border-border">
+          <span className="text-sm font-mono font-bold text-primary uppercase">OUCHAT2024</span>
+          <button onClick={() => { navigator.clipboard.writeText('OUCHAT2024'); toast.success('Code copied!'); }} className="p-1.5 rounded-lg bg-primary/20 text-primary hover:bg-primary/30 transition-colors" aria-label="Copy referral code">
+            <Copy size={14} />
+          </button>
+        </div>
+        <button className="w-full py-3 rounded-xl gradient-green text-white font-bold text-sm">Share Invite Link</button>
+      </div>
+    </div>
+  );
 
   // ── QR Modal ──────────────────────────────────────────────────
   if (showQR) {
@@ -330,17 +762,17 @@ const ProfilePage = () => {
           <X size={18} className="text-foreground" />
         </button>
         <div className="glass rounded-3xl p-6 w-full max-w-xs text-center space-y-4">
-          <img src={CURRENT_USER.avatar} alt={CURRENT_USER.name}
+          <img src={currentUser?.avatar || '/placeholder.svg'} alt={currentUser?.name || 'User'}
             className="w-16 h-16 rounded-2xl mx-auto object-cover border-2 border-border"
             referrerPolicy="no-referrer" />
           <div>
-            <h2 className="font-bold text-foreground">{CURRENT_USER.name}</h2>
-            <p className="text-xs text-muted-foreground">{CURRENT_USER.username}</p>
+            <h2 className="font-bold text-foreground">{currentUser?.name || 'User'}</h2>
+            <p className="text-xs text-muted-foreground">{currentUser?.username || 'user'}</p>
           </div>
           {/* QR Code */}
           <div className="bg-white rounded-2xl p-4 mx-auto">
             <QRCodeGenerator
-              data={`ouchat://${CURRENT_USER.username.replace('@', '')}`}
+              data={`ouchat://${currentUser?.username?.replace('@', '') || ''}`}
               size={160}
             />
           </div>
@@ -369,76 +801,93 @@ const ProfilePage = () => {
   if (showSettings) {
     return (
       <div className="space-y-4">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setShowSettings(false)}
-            className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors"
-            title="Back"
-            aria-label="Back to profile"
-          >
-            <ChevronRight size={16} className="rotate-180" />
-          </button>
-          <h2 className="font-bold text-lg text-foreground">Settings</h2>
-        </div>
+        {activeSettingPanel === 'Privacy Settings' ? renderPrivacySettings() :
+          activeSettingPanel === 'Security' ? renderSecuritySettings() :
+            activeSettingPanel === 'Notifications' ? renderNotificationSettings() :
+              activeSettingPanel === 'Language & Region' ? renderLanguageSettings() :
+                activeSettingPanel === 'Appearance' ? renderAppearanceSettings() :
+                  activeSettingPanel === 'Currency Display' ? renderCurrencySettings() :
+                    activeSettingPanel === 'Help Center' ? renderHelpCenter() :
+                      activeSettingPanel === 'Referral Program' ? renderReferralProgram() : (
+                        <>
+                          <div className="flex items-center gap-3">
+                            <button
+                              onClick={() => setShowSettings(false)}
+                              className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors"
+                              title="Back"
+                              aria-label="Back to profile"
+                            >
+                              <ChevronRight size={16} className="rotate-180" />
+                            </button>
+                            <h2 className="font-bold text-lg text-foreground">Settings</h2>
+                          </div>
 
-        {/* User summary */}
-        <div className="glass rounded-2xl p-4 flex items-center gap-4">
-          <img
-            src={CURRENT_USER.avatar}
-            alt={CURRENT_USER.name}
-            className="w-14 h-14 rounded-2xl object-cover border-2 border-border"
-            referrerPolicy="no-referrer"
-          />
-          <div>
-            <p className="font-bold text-foreground">{CURRENT_USER.name}</p>
-            <p className="text-sm text-muted-foreground">{CURRENT_USER.username}</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-green-500/10 text-green-400 border border-green-500/20 font-medium">
-                ✓ KYC Verified
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
-                Gold Member
-              </span>
-            </div>
-          </div>
-        </div>
+                          {/* User summary */}
+                          <div className="glass rounded-2xl p-4 flex items-center gap-4">
+                            <img
+                              src={currentUser?.avatar || '/placeholder.svg'}
+                              alt={currentUser?.name || 'User'}
+                              className="w-14 h-14 rounded-2xl object-cover border-2 border-border"
+                              referrerPolicy="no-referrer"
+                            />
+                            <div>
+                              <p className="font-bold text-foreground">{currentUser?.name || 'User'}</p>
+                              <p className="text-sm text-muted-foreground">{currentUser?.username || 'user'}</p>
+                              <div className="flex items-center gap-1.5 mt-1">
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-green-500/10 text-green-400 border border-green-500/20 font-medium">
+                                  ✓ KYC Verified
+                                </span>
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
+                                  Gold Member
+                                </span>
+                              </div>
+                            </div>
+                          </div>
 
-        {SETTINGS_SECTIONS.map(section => (
-          <div key={section.title} className="glass rounded-2xl overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-border/50">
-              <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{section.title}</p>
-            </div>
-            <div className="divide-y divide-border/30">
-              {section.items.map(item => (
-                <button
-                  key={item.label}
-                  onClick={() => toast.info('Feature coming in v1.1')}
-                  className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-secondary/40 transition-colors"
-                >
-                  <div className={`w-9 h-9 rounded-xl bg-secondary flex items-center justify-center flex-shrink-0 ${item.color}`}>
-                    <item.icon size={15} />
-                  </div>
-                  <div className="flex-1 text-left">
-                    <p className="text-sm font-medium text-foreground">{item.label}</p>
-                    <p className="text-[11px] text-muted-foreground">{item.sub}</p>
-                  </div>
-                  <ChevronRight size={14} className="text-muted-foreground" />
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
+                          {SETTINGS_SECTIONS.map(section => (
+                            <div key={section.title} className="glass rounded-2xl overflow-hidden">
+                              <div className="px-4 py-2.5 border-b border-border/50">
+                                <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{section.title}</p>
+                              </div>
+                              <div className="divide-y divide-border/30">
+                                {section.items.map(item => (
+                                  <button
+                                    key={item.label}
+                                    onClick={() => {
+                                      if (item.label === 'Edit Profile') setShowEditProfile(true);
+                                      else setActiveSettingPanel(item.label);
+                                    }}
+                                    className="w-full flex items-center gap-3 px-4 py-3.5 hover:bg-secondary/40 transition-colors"
+                                  >
+                                    <div className={`w-9 h-9 rounded-xl bg-secondary flex items-center justify-center flex-shrink-0 ${item.color}`}>
+                                      <item.icon size={15} />
+                                    </div>
+                                    <div className="flex-1 text-left">
+                                      <p className="text-sm font-medium text-foreground">{item.label}</p>
+                                      <p className="text-[11px] text-muted-foreground">{item.sub}</p>
+                                    </div>
+                                    <ChevronRight size={14} className="text-muted-foreground" />
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
 
-        {/* Sign out */}
-        <button
-          onClick={() => toast.success('Logged out successfully!')}
-          className="w-full py-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 font-semibold text-sm flex items-center justify-center gap-2 hover:bg-red-500/15 transition-colors"
-        >
-          <LogOut size={15} />
-          Sign Out
-        </button>
+                          {/* Sign out */}
+                          <button
+                            onClick={async () => {
+                              await signOut();
+                              toast.success('Logged out successfully!');
+                            }}
+                            className="w-full py-3.5 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 font-semibold text-sm flex items-center justify-center gap-2 hover:bg-red-500/15 transition-colors"
+                          >
+                            <LogOut size={15} />
+                            Sign Out
+                          </button>
 
-        <p className="text-center text-[11px] text-muted-foreground">OuChat v1.0.0 • Made with ❤️</p>
+                          <p className="text-center text-[11px] text-muted-foreground">OuChat v1.0.0 • Made with ❤️</p>
+                        </>
+                      )}
       </div>
     );
   }
@@ -446,46 +895,60 @@ const ProfilePage = () => {
   // ── Main Profile ──────────────────────────────────────────────
   return (
     <div className="space-y-4">
-      <input
-        ref={coverInputRef}
-        type="file"
-        accept="image/*"
-        aria-label="Cover image upload"
-        className="hidden"
-        onChange={e => {
-          const file = e.target.files?.[0];
-          if (file) handleCoverUpload(file);
-          if (e.target) e.target.value = '';
-        }}
-      />
-
       {showEditProfile && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
           <div className="glass rounded-3xl w-full max-w-md p-6" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <div>
                 <p className="text-lg font-semibold text-foreground">Edit Profile</p>
-                <p className="text-xs text-muted-foreground">Update your name and bio.</p>
+                <p className="text-xs text-muted-foreground">Update your photo, name and bio.</p>
               </div>
               <button onClick={() => setShowEditProfile(false)} className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors" title="Close" aria-label="Close edit profile modal">
                 <X size={16} />
               </button>
             </div>
+
+            <div className="flex flex-col items-center gap-4 mb-6">
+              <div className="relative group">
+                <img
+                  src={currentUser?.avatar || '/placeholder.svg'}
+                  alt="Profile"
+                  className="w-24 h-24 rounded-[32px] object-cover border-4 border-background shadow-xl"
+                />
+                <label className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-[32px] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
+                  <Camera size={24} className="text-white" />
+                  <input type="file" className="hidden" accept="image/*" onChange={handleAvatarChange} disabled={uploadFileMutation.isPending} aria-label="Upload profile picture" />
+                </label>
+                {uploadFileMutation.isPending && (
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/40 rounded-[32px]">
+                    <Loader2 size={24} className="text-white animate-spin" />
+                  </div>
+                )}
+              </div>
+              <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">Tap to change photo</p>
+            </div>
+
             <div className="space-y-4">
-              <input
-                value={profileName}
-                onChange={e => setProfileName(e.target.value)}
-                placeholder="Name"
-                aria-label="Profile name"
-                className="w-full bg-secondary border border-border rounded-2xl px-4 py-3 text-sm text-foreground outline-none focus:border-primary/50 transition-colors"
-              />
-              <textarea
-                value={profileBio}
-                onChange={e => setProfileBio(e.target.value)}
-                placeholder="Bio"
-                aria-label="Profile bio"
-                className="w-full bg-secondary border border-border rounded-2xl px-4 py-3 text-sm text-foreground outline-none focus:border-primary/50 transition-colors resize-none h-28"
-              />
+              <div>
+                <label htmlFor="profile-name" className="sr-only">Profile name</label>
+                <input
+                  id="profile-name"
+                  value={profileName}
+                  onChange={e => setProfileName(e.target.value)}
+                  placeholder="Name"
+                  className="w-full bg-secondary border border-border rounded-2xl px-4 py-3 text-sm text-foreground outline-none focus:border-primary/50 transition-colors"
+                />
+              </div>
+              <div>
+                <label htmlFor="profile-bio" className="sr-only">Profile bio</label>
+                <textarea
+                  id="profile-bio"
+                  value={profileBio}
+                  onChange={e => setProfileBio(e.target.value)}
+                  placeholder="Bio"
+                  className="w-full bg-secondary border border-border rounded-2xl px-4 py-3 text-sm text-foreground outline-none focus:border-primary/50 transition-colors resize-none h-28"
+                />
+              </div>
               <button onClick={handleSaveProfile} className="w-full py-3 rounded-2xl gradient-green text-white font-semibold" aria-label="Save profile changes">Save Changes</button>
             </div>
           </div>
@@ -521,6 +984,13 @@ const ProfilePage = () => {
           >
             <Camera size={14} />
           </button>
+          <input
+            type="file"
+            ref={coverInputRef}
+            className="hidden"
+            accept="image/*"
+            onChange={handleCoverChange}
+          />
           {/* Level badge */}
           <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/30 backdrop-blur-sm">
             <Star size={11} className="text-yellow-400 fill-yellow-400" />
@@ -532,8 +1002,8 @@ const ProfilePage = () => {
           <div className="flex items-end justify-between -mt-10 mb-3">
             <div className="relative">
               <img
-                src={CURRENT_USER.avatar}
-                alt={CURRENT_USER.name}
+                src={currentUser?.avatar || '/placeholder.svg'}
+                alt={currentUser?.name || 'User'}
                 className="w-20 h-20 rounded-2xl border-4 border-background object-cover shadow-xl"
                 referrerPolicy="no-referrer"
               />
@@ -568,7 +1038,7 @@ const ProfilePage = () => {
           </div>
 
           <h1 className="text-xl font-bold text-foreground leading-tight">{profileName}</h1>
-          <p className="text-sm text-muted-foreground">{CURRENT_USER.username}</p>
+          <p className="text-sm text-muted-foreground">{currentUser?.username || 'user'}</p>
           <p className="text-sm text-foreground/80 leading-relaxed mt-1.5 mb-3">{profileBio}</p>
 
           <div className="flex flex-wrap gap-3 text-xs text-muted-foreground mb-4">
@@ -578,11 +1048,11 @@ const ProfilePage = () => {
             </div>
             <div className="flex items-center gap-1.5">
               <Calendar size={11} className="text-brand-green" />
-              <span>Joined Jan 2024</span>
+              <span>Joined {currentUser?.joinedAt ? new Date(currentUser.joinedAt).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : 'Jan 2024'}</span>
             </div>
             <div className="flex items-center gap-1.5">
               <Globe size={11} className="text-brand-green" />
-              <span>rafi.ouchat.app</span>
+              <span>{(currentUser?.username || 'user').replace('@', '')}.ouchat.app</span>
             </div>
           </div>
 
@@ -607,9 +1077,9 @@ const ProfilePage = () => {
           {/* Stats */}
           <div className="grid grid-cols-4 gap-2">
             {[
-              { label: 'Followers', value: CURRENT_USER.followers.toLocaleString(), icon: Users },
-              { label: 'Following', value: CURRENT_USER.following.toLocaleString(), icon: Heart },
-              { label: 'Wallet Value', value: balanceVisible ? `$${totalBalance.toFixed(0)}` : '••••', icon: Wallet, green: true },
+              { label: 'Followers', value: formatNumber(currentUser?.followers || 0), icon: Users },
+              { label: 'Following', value: formatNumber(currentUser?.following || 0), icon: Heart },
+              { label: 'Wallet Value', value: balanceVisible ? formatCurrency(totalBalance, 'USD', true) : '••••', icon: Wallet, green: true },
               { label: 'Transfers', value: completedTx.toString(), icon: TrendingUp },
             ].map(({ label, value, icon: Icon, green }) => (
               <div key={label} className="bg-secondary rounded-xl p-2.5 text-center">
@@ -631,7 +1101,7 @@ const ProfilePage = () => {
           </h3>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setBalanceVisible(v => !v)}
+              onClick={toggleBalanceVisibility}
               className="p-1.5 rounded-lg bg-secondary text-muted-foreground hover:text-foreground transition-colors"
               title="Toggle balance visibility"
               aria-label="Toggle balance visibility"
@@ -639,7 +1109,7 @@ const ProfilePage = () => {
               {balanceVisible ? <Eye size={13} /> : <EyeOff size={13} />}
             </button>
             <span className="text-xs text-brand-green font-medium font-mono">
-              {balanceVisible ? `≈ $${totalBalance.toFixed(2)}` : '≈ $•••••'}
+              {balanceVisible ? `≈ ${formatCurrency(totalBalance, 'USD', true)}` : '≈ $•••••'}
             </span>
           </div>
         </div>
@@ -655,13 +1125,13 @@ const ProfilePage = () => {
             >
               <span className={`text-xl text-${b.color}-500`}>{b.flag}</span>
               <p className="font-bold text-sm font-mono mt-1">
-                {balanceVisible ? `${b.symbol}${b.amount.toLocaleString('en', { maximumFractionDigits: 0 })}` : `${b.symbol}•••`}
+                {balanceVisible ? formatCurrency(b.amount, b.currency, true) : `${b.symbol}•••`}
               </p>
               <p className="text-[10px] text-muted-foreground mt-0.5">{b.currency}</p>
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           {[
             { label: 'Top Up', action: 'topup', icon: Plus, color: 'text-green-400' },
             { label: 'Send', action: 'send', icon: ArrowUpRight, color: 'text-blue-400' },
@@ -671,8 +1141,9 @@ const ProfilePage = () => {
             <button
               key={item.label}
               type="button"
+              data-testid={`wallet-action-${item.action}`}
               onClick={() => {
-                setWalletModal(item.action as 'topup' | 'send' | 'exchange' | 'withdraw');
+                setWalletModal(item.action as WalletModal);
                 setWalletAmount('');
               }}
               className="flex items-center gap-3 rounded-2xl border border-border bg-secondary p-3 text-left hover:border-brand-green transition-colors"
@@ -712,10 +1183,10 @@ const ProfilePage = () => {
       <div className="glass rounded-2xl p-4">
         <div className="flex items-center justify-between mb-3">
           <h3 className="font-semibold text-sm text-foreground">Friends</h3>
-          <span className="text-xs text-brand-green">{CONTACTS.length} contacts</span>
+          <span className="text-xs text-brand-green">{contacts.length} contacts</span>
         </div>
         <div className="flex gap-3 overflow-x-auto scrollbar-thin">
-          {CONTACTS.map(c => (
+          {contacts.slice(0, 8).map(c => (
             <div key={c.id} className="flex flex-col items-center gap-1.5 flex-shrink-0">
               <div className="relative">
                 <img
@@ -729,6 +1200,18 @@ const ProfilePage = () => {
               <p className="text-[10px] text-muted-foreground">{(c.nickname || c.user.name).split(' ')[0]}</p>
             </div>
           ))}
+          {contacts.length > 8 && (
+            <button
+              onClick={() => setActiveTab('friends')}
+              className="flex flex-col items-center gap-1.5 flex-shrink-0"
+              aria-label="View all friends"
+            >
+              <div className="w-12 h-12 rounded-full bg-secondary border-2 border-border flex items-center justify-center">
+                <ChevronRight size={16} className="text-muted-foreground" />
+              </div>
+              <p className="text-[10px] text-muted-foreground">View All</p>
+            </button>
+          )}
         </div>
       </div>
 
@@ -798,30 +1281,34 @@ const ProfilePage = () => {
         </div>
       </div>
 
-      {/* ── Posts / Saved / Media Tabs ── */}
-      <div className="flex rounded-2xl overflow-hidden border border-border bg-secondary p-1 gap-1" role="tablist">
-
-        {(['posts', 'media', 'saved', 'wallet', 'friends', 'notifications'] as ProfileTab[]).map(tab => (
+      {/* ── Scrollable Tab Pills ── */}
+      <div className="flex gap-2 overflow-x-auto scrollbar-thin pb-1" role="tablist">
+        {TAB_CONFIG.map(({ id, label, icon: Icon }) => (
           <button
-            key={tab}
-            onClick={() => setActiveTab(tab)}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 capitalize ${activeTab === tab ? 'gradient-green text-white' : 'text-muted-foreground hover:text-foreground'
-              }`}
+            key={id}
+            onClick={() => setActiveTab(id)}
+            className={`flex-shrink-0 flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200 ${activeTab === id ? 'gradient-green text-white shadow-lg shadow-primary/20' : 'bg-secondary border border-border text-muted-foreground hover:text-foreground hover:border-primary/30'}`}
             role="tab"
-            aria-label={`Switch to ${tab} tab`}
+            aria-label={`Switch to ${label} tab`}
           >
-            {tab === 'posts' ? <Grid size={12} /> : tab === 'media' ? <Camera size={12} /> : tab === 'saved' ? <Bookmark size={12} /> : tab === 'wallet' ? <Wallet size={12} /> : tab === 'friends' ? <Users size={12} /> : <Bell size={12} />}
-            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+            <Icon size={14} />
+            {label}
           </button>
         ))}
-
       </div>
 
       {activeTab === 'posts' && (
         <div className="space-y-4">
-POSTS.slice(0, 3).map(post => (
-          <FeedPost key={post.id} post={post} />
-          ))
+          {userPosts.map(post => (
+            <FeedPost key={post.id} post={post} />
+          ))}
+          {userPosts.length === 0 && (
+            <div className="glass rounded-2xl p-10 text-center">
+              <Grid size={36} className="text-muted-foreground mx-auto mb-3" />
+              <p className="font-semibold text-foreground">No posts yet</p>
+              <p className="text-sm text-muted-foreground mt-1">Start sharing your moments with the community</p>
+            </div>
+          )}
         </div>
       )}
 
@@ -896,14 +1383,14 @@ POSTS.slice(0, 3).map(post => (
                 >
                   <span className="text-xl block mb-1">{balance.flag}</span>
                   <p className={`font-bold text-sm font-mono mt-1 text-${balance.color}-600`}>
-                    {balanceVisible ? `${balance.symbol}${balance.amount.toLocaleString('en', { maximumFractionDigits: 0 })}` : `${balance.symbol}•••`}
+                    {balanceVisible ? formatCurrency(balance.amount, balance.currency, true) : `${balance.symbol}•••`}
                   </p>
                   <p className="text-[10px] text-muted-foreground mt-0.5">{balance.currency}</p>
                 </button>
               ))}
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {[
                 { label: 'Top Up', action: 'topup', icon: Plus, color: 'text-green-400' },
                 { label: 'Send', action: 'send', icon: ArrowUpRight, color: 'text-blue-400' },
@@ -913,8 +1400,9 @@ POSTS.slice(0, 3).map(post => (
                 <button
                   key={item.label}
                   type="button"
+                  data-testid={`wallet-action-${item.action}`}
                   onClick={() => {
-                    setWalletModal(item.action as 'topup' | 'send' | 'exchange' | 'withdraw');
+                    setWalletModal(item.action as WalletModal);
                     setWalletAmount('');
                   }}
                   className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-secondary p-4 text-left hover:border-brand-green transition-colors"
@@ -965,7 +1453,7 @@ POSTS.slice(0, 3).map(post => (
                       {statusIcon(tx.status)}
                       <span className="capitalize">{tx.status}</span>
                       <span>•</span>
-                      <span>{new Date(tx.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+                      <span>{formatChatTime(tx.createdAt)}</span>
                       {tx.miniAppId && (
                         <>
                           <span>•</span>
@@ -976,7 +1464,7 @@ POSTS.slice(0, 3).map(post => (
                   </div>
                   <div className="text-right text-sm font-bold font-mono">
                     <span className={['topup', 'receive'].includes(tx.type) ? 'text-green-400' : 'text-foreground/80'}>
-                      {['topup', 'receive'].includes(tx.type) ? '+' : '-'}{tx.currency === 'BDT' ? '৳' : tx.currency === 'USD' ? '$' : '¥'}{tx.amount.toLocaleString()}
+                      {['topup', 'receive'].includes(tx.type) ? '+' : '-'}{formatCurrency(tx.amount, tx.currency, true)}
                     </span>
                   </div>
                 </div>
@@ -1045,7 +1533,7 @@ POSTS.slice(0, 3).map(post => (
             </h3>
             {notifications.some(n => !n.read) && (
               <button
-                onClick={markAllNotificationsRead}
+                onClick={handleMarkAllRead}
                 className="text-xs text-brand-green hover:underline font-medium"
               >
                 Mark all read
@@ -1059,7 +1547,7 @@ POSTS.slice(0, 3).map(post => (
                 className={`p-3 rounded-xl border transition-all ${notif.read ? 'border-border bg-background/50' : 'border-blue-400/20 bg-blue-500/5 shadow-sm'}`}
                 onClick={() => {
                   if (!notif.read) {
-                    useAppStore.getState().markNotificationRead(notif.id);
+                    markNotificationRead.mutate(notif.id);
                   }
                 }}
               >
@@ -1075,12 +1563,7 @@ POSTS.slice(0, 3).map(post => (
                       {notif.from.name} {notif.message}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1">
-                      {new Date(notif.createdAt).toLocaleString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: 'numeric',
-                        minute: '2-digit'
-                      })}
+                      {timeAgo(notif.createdAt)}
                     </p>
                   </div>
                   {!notif.read && (
@@ -1185,7 +1668,7 @@ POSTS.slice(0, 3).map(post => (
                 <div>
                   <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground mb-2">Recipient</p>
                   <div className="grid grid-cols-2 gap-2">
-                    {CONTACTS.slice(0, 4).map(contact => (
+                    {contacts.slice(0, 4).map(contact => (
                       <button
                         key={contact.id}
                         onClick={() => setWalletRecipient(contact)}
@@ -1214,15 +1697,16 @@ POSTS.slice(0, 3).map(post => (
                     placeholder="0.00"
                     step="0.01"
                     min="0"
+                    data-testid="wallet-amount-input"
                     aria-label="Transaction amount"
                     className="w-full bg-secondary border border-border rounded-xl pl-10 pr-4 py-3.5 text-foreground text-xl font-mono outline-none focus:border-primary transition-colors"
                   />
                 </div>
               </div>
 
-              {walletModal === 'exchange' && walletExchangePreview() !== null && (
+              {walletModal === 'exchange' && walletExchangePreview !== null && (
                 <div className="rounded-2xl border border-green-500/20 bg-green-500/5 p-3 text-sm text-foreground">
-                  {`Receive approximately ${walletToCurrency === 'BDT' ? '৳' : walletToCurrency === 'USD' ? '$' : '¥'}${walletExchangePreview()}`}
+                  {`Receive approximately ${formatCurrency(walletExchangePreview || 0, walletToCurrency, true)}`}
                 </div>
               )}
 
@@ -1234,6 +1718,7 @@ POSTS.slice(0, 3).map(post => (
                     : walletModal === 'withdraw'
                       ? handleWalletWithdraw
                       : handleWalletExchange}
+                data-testid="wallet-confirm-action"
                 className="w-full py-3.5 rounded-xl gradient-green text-white font-semibold hover:opacity-90 transition-opacity"
               >
                 {walletModal === 'topup'
@@ -1264,7 +1749,7 @@ POSTS.slice(0, 3).map(post => (
           </div>
         </button>
         <button
-          onClick={() => toast.success('Logged out successfully!')}
+          onClick={handleSignOut}
           className="glass rounded-2xl p-4 flex items-center gap-3 card-hover hover:border-red-500/20"
         >
           <div className="w-9 h-9 rounded-xl bg-red-500/10 flex items-center justify-center">
@@ -1276,6 +1761,16 @@ POSTS.slice(0, 3).map(post => (
           </div>
         </button>
       </div>
+
+      {/* Scroll to Top */}
+      <button
+        onClick={scrollToTop}
+        className={`fixed bottom-20 right-4 z-40 p-3 rounded-full gradient-green text-white shadow-lg shadow-primary/30 transition-all duration-300 ${showScrollTop ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'}`}
+        aria-label="Scroll to top"
+        title="Scroll to top"
+      >
+        <ArrowUp size={18} />
+      </button>
     </div>
   );
 };

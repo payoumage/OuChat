@@ -1,9 +1,12 @@
-import React, { useState, useRef, useCallback, useEffect, memo } from 'react';
+import React, { useState, useRef, useCallback, useEffect, memo, useMemo } from 'react';
 import { Message } from '@/types';
-import { Clock, Check, CheckCheck, X, LayoutGrid, MessageSquare, Reply, DollarSign } from 'lucide-react';
+import { Check, CheckCheck, MessageSquare, Reply, DollarSign, MoreHorizontal, Pin, Trash2, Edit2, CornerUpLeft, Forward } from 'lucide-react';
+import LinkPreview from './LinkPreview';
+import { extractUrls } from '@/lib/url-utils';
 import { toast } from 'sonner';
 import MiniAppRenderer from './MiniAppRenderer';
 import ThreadView from './ThreadView';
+import { formatChatTime, REACTIONS, formatCurrency } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
 import { useDrag } from '@use-gesture/react';
@@ -17,6 +20,7 @@ interface MessageBubbleProps {
   onEdit: (msgId: string) => void;
   onDelete: (msgId: string) => void;
   onPin: (msg: Message) => void;
+  onForward?: (msg: Message) => void;
   reactionTarget: string | null;
   onSetReactionTarget: (id: string | null) => void;
   playingAudio: string | null;
@@ -25,9 +29,10 @@ interface MessageBubbleProps {
   isSearch?: boolean;
   searchQuery?: string;
   relatedMessages?: Message[];
+  currentUserId?: string;
 }
 
-const getStatusIcon = (status: string) => {
+const StatusIcon = memo(({ status }: { status: string }) => {
   switch (status) {
     case 'sending':
       return (
@@ -59,11 +64,11 @@ const getStatusIcon = (status: string) => {
     default:
       return null;
   }
-};
+});
 
-const REACTIONS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+StatusIcon.displayName = 'StatusIcon';
 
-function MessageBubble({
+const MessageBubble = memo(({
   msg,
   isSent,
   participantAvatar,
@@ -72,6 +77,7 @@ function MessageBubble({
   onEdit,
   onDelete,
   onPin,
+  onForward,
   reactionTarget,
   onSetReactionTarget,
   playingAudio,
@@ -79,18 +85,18 @@ function MessageBubble({
   showSenderName,
   isSearch = false,
   searchQuery = '',
-  relatedMessages = []
-}: MessageBubbleProps) {
+  relatedMessages = [],
+  currentUserId = ''
+}: MessageBubbleProps) => {
   const [longPressMenu, setLongPressMenu] = useState(false);
   const [reactionAnimation, setReactionAnimation] = useState<string | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
 
-  const formatTime = (dateStr: string) => {
-    return new Date(dateStr).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-  };
-
-  const hasReactions = msg.reactions && Object.keys(msg.reactions).some(e => (msg.reactions![e] as string[]).length > 0);
+  const hasReactions = useMemo(() =>
+    msg.reactions && Object.keys(msg.reactions).some(e => (msg.reactions![e] as string[]).length > 0),
+    [msg.reactions]
+  );
   const hasReplies = relatedMessages.length > 0;
   const isThreadRoot = msg.threadId && !msg.parentId;
 
@@ -120,14 +126,17 @@ function MessageBubble({
 
   const handleLongPress = useCallback(() => {
     setLongPressMenu(true);
-    setTimeout(() => setLongPressMenu(false), 3000);
+    // Auto-close menu after 5s instead of 3s
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setLongPressMenu(false), 5000);
   }, []);
 
   const handleReactionClick = useCallback((emoji: string) => {
     onReaction(msg.id, emoji);
     setReactionAnimation(emoji);
     setTimeout(() => setReactionAnimation(null), 500);
-  }, [msg.id, onReaction]);
+    onSetReactionTarget(null); // Close picker after reaction
+  }, [msg.id, onReaction, onSetReactionTarget]);
 
   const handleReactionKeyDown = useCallback((e: React.KeyboardEvent, index: number) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
@@ -144,40 +153,41 @@ function MessageBubble({
   }, [onSetReactionTarget]);
 
   useEffect(() => {
-    const handleTouchStart = () => {
-      timerRef.current = setTimeout(handleLongPress, 500);
-    };
-
-    const handleTouchEnd = () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-    };
-
     const bubble = bubbleRef.current;
-    if (bubble) {
-      bubble.addEventListener('touchstart', handleTouchStart, { passive: true });
-      bubble.addEventListener('touchend', handleTouchEnd, { passive: true });
-      bubble.addEventListener('touchmove', handleTouchEnd, { passive: true });
-      bubble.addEventListener('contextmenu', (e) => {
-        e.preventDefault();
-        handleLongPress();
-      });
-    }
+    if (!bubble) return;
+
+    let pressTimer: ReturnType<typeof setTimeout>;
+
+    const handleStart = () => {
+      pressTimer = setTimeout(handleLongPress, 500);
+    };
+
+    const handleEnd = () => {
+      clearTimeout(pressTimer);
+    };
+
+    bubble.addEventListener('touchstart', handleStart, { passive: true });
+    bubble.addEventListener('touchend', handleEnd, { passive: true });
+    bubble.addEventListener('touchmove', handleEnd, { passive: true });
+    bubble.addEventListener('mousedown', handleStart);
+    bubble.addEventListener('mouseup', handleEnd);
+    bubble.addEventListener('mouseleave', handleEnd);
+    bubble.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      handleLongPress();
+    });
 
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      if (bubble) {
-        bubble.removeEventListener('touchstart', handleTouchStart);
-        bubble.removeEventListener('touchend', handleTouchEnd);
-        bubble.removeEventListener('touchmove', handleTouchEnd);
-        bubble.removeEventListener('contextmenu', handleLongPress);
-      }
+      bubble.removeEventListener('touchstart', handleStart);
+      bubble.removeEventListener('touchend', handleEnd);
+      bubble.removeEventListener('touchmove', handleEnd);
+      bubble.removeEventListener('mousedown', handleStart);
+      bubble.removeEventListener('mouseup', handleEnd);
+      bubble.removeEventListener('mouseleave', handleEnd);
     };
   }, [handleLongPress]);
 
-  const highlightContent = (content: string, query: string) => {
+  const highlightContent = useCallback((content: string, query: string) => {
     if (!query) return content;
     const parts = content.split(new RegExp(`(${query})`, 'gi'));
     return parts.map((part, i) =>
@@ -185,81 +195,87 @@ function MessageBubble({
         <mark key={i} className="bg-yellow-300 text-black px-1 rounded">{part}</mark>
       ) : part
     );
-  };
+  }, []);
+
+  const messageTime = useMemo(() => formatChatTime(msg.createdAt), [msg.createdAt]);
 
   return (
-    <div data-testid="message-bubble" className="flex items-end gap-2 group relative overflow-visible">
+    <div
+      ref={bubbleRef}
+      data-testid="message-bubble" data-message-id={msg.id} role="article" aria-labelledby={`msg-${msg.id}`}
+      className={`flex items-end gap-2 group relative overflow-visible transition-all duration-200 ${isSent ? 'flex-row-reverse' : 'flex-row'}`}
+    >
       {/* Swipe to reply icon indicator */}
       {!isSent && swipeOffset > 20 && (
-        <div className="absolute left-[-30px] top-1/2 -translate-y-1/2 text-brand-green">
-          <Reply size={20} className={swipeOffset > 45 ? 'scale-110 opacity-100' : 'opacity-50'} />
+        <div className="absolute left-[-40px] top-1/2 -translate-y-1/2 text-brand-green animate-in slide-in-from-left-4 duration-200">
+          <CornerUpLeft size={20} className={swipeOffset > 45 ? 'scale-110 opacity-100' : 'opacity-50'} />
         </div>
       )}
       {isSent && swipeOffset < -20 && (
-        <div className="absolute right-[-30px] top-1/2 -translate-y-1/2 text-brand-green">
-          <Reply size={20} className={swipeOffset < -45 ? 'scale-110 opacity-100' : 'opacity-50'} />
+        <div className="absolute right-[-40px] top-1/2 -translate-y-1/2 text-brand-green animate-in slide-in-from-right-4 duration-200">
+          <CornerUpLeft size={20} className={swipeOffset < -45 ? 'scale-110 opacity-100' : 'opacity-50'} />
         </div>
       )}
 
       {!isSent && (
-        <img
-          src={msg.sender?.avatar || participantAvatar || '/placeholder.svg'}
-          alt={msg.sender?.name || ""}
-          className="w-7 h-7 rounded-full object-cover flex-shrink-0 mb-1"
-          referrerPolicy="no-referrer"
-          loading="lazy"
-        />
+        <div className="flex-shrink-0 mb-1 active:scale-90 transition-transform cursor-pointer">
+          <img
+            src={msg.sender?.avatar || participantAvatar || '/placeholder.svg'}
+            alt={msg.sender?.name || ""}
+            className="w-8 h-8 rounded-2xl object-cover shadow-sm"
+            referrerPolicy="no-referrer"
+            loading="lazy"
+          />
+        </div>
       )}
+
       <div
-        className="max-w-[72%] relative touch-none"
+        className={`max-w-[75%] relative touch-none select-none`}
         {...bind()}
       >
         <div
           style={{ transform: `translateX(${swipeOffset}px)` }}
+          className="transition-transform duration-75"
         >
           {/* Sender name for groups */}
           {!isSent && showSenderName && msg.sender && (
-            <p className="text-[10px] text-muted-foreground ml-1 mb-0.5">{msg.sender.name}</p>
+            <p className="text-[10px] font-bold text-muted-foreground ml-2 mb-1 uppercase tracking-wider">{msg.sender.name}</p>
           )}
+
           {/* Reaction picker */}
           {reactionTarget === msg.id && (
-            <div className={`absolute ${isSent ? 'right-0' : 'left-0'} -top-10 z-20 flex gap-1 bg-secondary border border-border rounded-2xl px-2 py-1.5 shadow-xl`}>
+            <div className={`absolute ${isSent ? 'right-0' : 'left-0'} -top-12 z-50 flex items-center gap-1.5 bg-background/95 backdrop-blur-md border border-border/50 rounded-2xl px-2.5 py-2 shadow-2xl animate-in zoom-in-90 slide-in-from-bottom-2 duration-200`}>
               {REACTIONS.map((emoji, idx) => (
                 <button
                   key={emoji}
                   onClick={() => handleReactionClick(emoji)}
                   onKeyDown={(e) => handleReactionKeyDown(e, idx)}
                   autoFocus={idx === 0}
-                  className="text-base hover:scale-125 transition-transform focus:outline-none focus:scale-125"
+                  className="text-lg hover:scale-150 active:scale-125 transition-transform focus:outline-none focus:scale-150 p-0.5"
                   aria-label={`React with ${emoji}`}
                 >
                   {emoji}
                 </button>
               ))}
-              {isSent && (
-                <>
-                  <button
-                    onClick={() => onEdit(msg.id)}
-                    className="text-xs text-blue-400 hover:text-blue-300 px-1"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => onDelete(msg.id)}
-                    className="text-xs text-red-400 hover:text-red-300 px-1"
-                  >
-                    Delete
-                  </button>
-                </>
-              )}
+              <div className="w-px h-4 bg-border mx-1" />
+              <button
+                onClick={() => onSetReactionTarget(null)}
+                className="p-1 hover:bg-secondary rounded-full transition-colors"
+                aria-label="More reactions"
+              >
+                <MoreHorizontal size={14} className="text-muted-foreground" />
+              </button>
             </div>
           )}
 
           {/* Reply preview */}
           {msg.replyTo && (
-            <div className={`px-3 py-2 mb-2 rounded-lg border-l-2 border-brand-green ${isSent ? 'bg-green-500/20' : 'bg-secondary/50'} text-xs`}>
-              <p className="text-[10px] text-muted-foreground mb-0.5">↳ You</p>
-              <p className="text-foreground truncate">{msg.replyTo.content}</p>
+            <div className={`px-3 py-2 mb-1 rounded-2xl border-l-4 border-primary/40 ${isSent ? 'bg-primary/5 mr-1' : 'bg-secondary/40 ml-1'} text-xs animate-in fade-in slide-in-from-top-1 duration-200`}>
+              <p className="text-[10px] font-bold text-primary/60 mb-0.5 flex items-center gap-1">
+                <CornerUpLeft size={10} />
+                {msg.replyTo.sender?.name || 'Original message'}
+              </p>
+              <p className="text-foreground/70 truncate leading-relaxed">{msg.replyTo.content}</p>
             </div>
           )}
 
@@ -267,35 +283,37 @@ function MessageBubble({
           {msg.type === 'redpacket' ? (
             <button
               onClick={() => { toast.success('Red packet opened! You received the full amount 🎉'); onPin(msg); }}
-              className="flex items-center gap-3 px-4 py-3 rounded-2xl bg-gradient-to-br from-red-500 to-rose-600 text-white shadow-lg min-w-[160px]"
+              className={`flex items-center gap-3 px-5 py-4 rounded-3xl bg-gradient-to-br from-[#FF4D4D] to-[#E60000] text-white shadow-lg min-w-[180px] active:scale-95 transition-transform ${isSent ? 'rounded-br-sm' : 'rounded-bl-sm'}`}
               aria-label="Open red packet"
             >
-              <span className="text-2xl">🧧</span>
+              <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shadow-inner">
+                <span className="text-2xl">🧧</span>
+              </div>
               <div className="text-left">
-                <p className="text-xs font-bold">Red Packet</p>
-                <p className="text-sm font-bold">{msg.redPacketCurrency} {msg.redPacketAmount?.toLocaleString()}</p>
-                <p className="text-[10px] opacity-70 mt-0.5">Tap to open</p>
+                <p className="text-[10px] font-bold uppercase tracking-widest opacity-80">Red Packet</p>
+                <p className="text-base font-black">{formatCurrency(msg.redPacketAmount || 0, msg.redPacketCurrency, true)}</p>
+                <p className="text-[10px] opacity-70 font-medium mt-0.5">Tap to open & claim</p>
               </div>
             </button>
           ) : msg.type === 'payment' ? (
             <div
-              className={`flex items-center gap-3 px-4 py-3 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg min-w-[180px] ${isSent ? 'rounded-br-sm' : 'rounded-bl-sm'}`}
+              className={`flex items-center gap-3 px-5 py-4 rounded-3xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg min-w-[200px] ${isSent ? 'rounded-br-sm' : 'rounded-bl-sm'}`}
             >
-              <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
-                <DollarSign size={20} className="text-white" />
+              <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shadow-inner">
+                <DollarSign size={22} className="text-white" />
               </div>
               <div className="text-left flex-1">
-                <p className="text-[10px] font-bold uppercase tracking-wider opacity-80">Payment Received</p>
-                <p className="text-sm font-bold truncate max-w-[120px]">{msg.content}</p>
-                <div className="flex items-center justify-between mt-1">
-                  <span className="text-[10px] opacity-70">{formatTime(msg.createdAt)}</span>
-                  {isSent && getStatusIcon(msg.status)}
+                <p className="text-[10px] font-bold uppercase tracking-widest opacity-80">Payment Received</p>
+                <p className="text-sm font-black truncate max-w-[140px]">{msg.content}</p>
+                <div className="flex items-center justify-between mt-1.5">
+                  <span className="text-[10px] font-bold opacity-70">{messageTime}</span>
+                  {isSent && <StatusIcon status={msg.status} />}
                 </div>
               </div>
             </div>
           ) : msg.type === 'miniapp' ? (
             <div
-              className={`rounded-2xl overflow-hidden ${isSent ? 'bg-gradient-to-br from-brand-green to-emerald-600' : 'bg-secondary'}`}
+              className={`rounded-3xl overflow-hidden shadow-sm border border-border/10 ${isSent ? 'bg-gradient-to-br from-brand-green to-emerald-600' : 'bg-secondary'}`}
             >
               <MiniAppRenderer
                 type={msg.content.replace('Launched ', '').toLowerCase()}
@@ -303,14 +321,14 @@ function MessageBubble({
                 instanceId={msg.miniAppId || ''}
                 isSent={isSent}
               />
-              <div className={`px-4 pb-2 text-[10px] flex items-center justify-end gap-1 ${isSent ? 'text-green-100' : 'text-muted-foreground'}`}>
-                <span>{formatTime(msg.createdAt)}</span>
-                {isSent && getStatusIcon(msg.status)}
+              <div className={`px-4 pb-2.5 text-[10px] font-bold flex items-center justify-end gap-1.5 ${isSent ? 'text-green-100/70' : 'text-muted-foreground/70'}`}>
+                <span>{messageTime}</span>
+                {isSent && <StatusIcon status={msg.status} />}
               </div>
             </div>
           ) : msg.type === 'image' ? (
             <div
-              className={`rounded-2xl overflow-hidden cursor-pointer group/img ${isSent ? 'rounded-br-sm' : 'rounded-bl-sm'}`}
+              className={`relative rounded-3xl overflow-hidden cursor-pointer group/img active:scale-[0.98] transition-all shadow-sm ${isSent ? 'rounded-br-sm' : 'rounded-bl-sm'}`}
               onClick={() => onSetReactionTarget(reactionTarget === msg.id ? null : msg.id)}
               role="button"
               tabIndex={0}
@@ -319,76 +337,81 @@ function MessageBubble({
               <img
                 src={msg.mediaUrl}
                 alt="sent photo"
-                className="max-w-xs h-auto rounded-2xl object-cover"
+                className="max-w-xs h-auto rounded-3xl object-cover"
                 referrerPolicy="no-referrer"
-                loading="lazy"
-              />
-              <div className={`text-[10px] mt-1 flex items-center justify-end gap-1 ${isSent ? 'text-green-100' : 'text-muted-foreground'}`}>
-                <span>{formatTime(msg.createdAt)}</span>
-                {isSent && getStatusIcon(msg.status)}
+                loading="lazy" />
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/40 to-transparent p-2.5 flex items-center justify-end gap-1.5 opacity-0 group-hover/img:opacity-100 transition-opacity">
+                <span className="text-[10px] font-bold text-white">{messageTime}</span>
+                {isSent && <StatusIcon status={msg.status} />}
               </div>
             </div>
           ) : msg.type === 'voice' ? (
             <div
-              className={`px-4 py-3 rounded-2xl flex items-center gap-2 cursor-pointer select-none ${isSent ? 'bg-gradient-to-br from-green-500 to-emerald-600 text-white rounded-br-sm' : 'bg-secondary text-foreground rounded-bl-sm'}`}
-              onClick={() => onSetReactionTarget(reactionTarget === msg.id ? null : msg.id)}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSetReactionTarget(reactionTarget === msg.id ? null : msg.id); } }}
+              className={`px-5 py-3.5 rounded-3xl flex items-center gap-3 cursor-pointer select-none shadow-sm active:scale-95 transition-all ${isSent ? 'bg-gradient-to-br from-green-500 to-emerald-600 text-white rounded-br-sm' : 'bg-secondary text-foreground rounded-bl-sm'}`}
+              onClick={(e) => { e.stopPropagation(); onToggleAudio(playingAudio === msg.id ? null : msg.id); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onToggleAudio(playingAudio === msg.id ? null : msg.id); } }}
               role="button"
               tabIndex={0}
-              aria-label="Play voice message"
+              aria-label={playingAudio === msg.id ? "Pause voice message" : "Play voice message"}
             >
-              <button
-                onClick={e => { e.stopPropagation(); onToggleAudio(playingAudio === msg.id ? null : msg.id); }}
-                className="flex-shrink-0 hover:opacity-80 transition-opacity"
-                aria-label={playingAudio === msg.id ? "Pause voice" : "Play voice"}
-              >
+              <span className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shadow-inner" aria-hidden="true">
                 {playingAudio === msg.id ? '⏸' : '▶'}
-              </button>
+              </span>
               <div className="flex-1">
-                <p className="text-xs font-semibold">Voice message</p>
-                <div className="w-full h-1 bg-white/20 rounded-full mt-1 relative overflow-hidden">
-                  <div className="h-full bg-white/80 rounded-full w-[45%]" />
+                <p className="text-xs font-black uppercase tracking-wider opacity-90">Voice Message</p>
+                <div className="w-full h-1 bg-white/20 rounded-full mt-1.5 relative overflow-hidden shadow-inner">
+                  <div className={`h-full bg-white/80 rounded-full transition-all duration-300 ${playingAudio === msg.id ? 'w-full animate-pulse' : 'w-[45%]'}`} />
                 </div>
               </div>
-              <span className="text-[10px] flex-shrink-0 mr-1">0:15</span>
-              {isSent && getStatusIcon(msg.status)}
+              <div className="flex flex-col items-end gap-1">
+                <span className="text-[10px] font-bold opacity-70">0:15</span>
+                {isSent && <StatusIcon status={msg.status} />}
+              </div>
             </div>
           ) : (
             <div
-              className={`px-4 py-2.5 text-sm rounded-2xl cursor-pointer select-none ${isSent ? 'bg-gradient-to-br from-green-500 to-emerald-600 text-white rounded-br-sm' : 'bg-secondary text-foreground rounded-bl-sm'}`}
+              className={`px-4 py-3 text-[13px] sm:text-sm rounded-2xl sm:rounded-3xl cursor-pointer select-none shadow-sm transition-all duration-200 active:scale-[0.98] ${isSent ? 'bg-gradient-to-br from-green-500 to-emerald-600 text-white rounded-br-sm' : 'bg-secondary text-foreground rounded-bl-sm hover:bg-secondary/80'}`}
               onClick={() => onSetReactionTarget(reactionTarget === msg.id ? null : msg.id)}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSetReactionTarget(reactionTarget === msg.id ? null : msg.id); } }}
               role="button"
               tabIndex={0}
               aria-label="View message details"
             >
-              <p className="leading-relaxed">
-                {msg.isDeleted ? 'This message was deleted' : (
+              <p className="leading-relaxed font-medium">
+                {msg.isDeleted ? (
+                  <span className="italic opacity-60 flex items-center gap-1.5">
+                    <Trash2 size={12} /> This message was deleted
+                  </span>
+                ) : (
                   isSearch && searchQuery ? highlightContent(msg.content, searchQuery) : msg.content
                 )}
               </p>
-              <div className={`flex items-center justify-end gap-1 mt-1`}>
-                <p className={`text-[10px] ${isSent ? 'text-green-100' : 'text-muted-foreground'} whitespace-nowrap`}>
-                  {msg.editedAt && <span className="mr-1 opacity-70">(edited)</span>}
-                  {formatTime(msg.createdAt)}
+              <div className={`flex items-center justify-end gap-1.5 mt-1.5`}>
+                <p className={`text-[10px] font-bold ${isSent ? 'text-green-100/70' : 'text-muted-foreground/70'} whitespace-nowrap uppercase tracking-tight`}>
+                  {msg.editedAt && <span className="mr-1 opacity-60">(edited)</span>}
+                  {messageTime}
                 </p>
-                {isSent && getStatusIcon(msg.status)}
+                {isSent && <StatusIcon status={msg.status} />}
               </div>
             </div>
           )}
+          {/* Link previews for text messages */}
+          {msg.type === 'text' && !msg.isDeleted && extractUrls(msg.content).map(url => (
+            <LinkPreview key={url} url={url} />
+          ))}
 
           {/* Reactions display */}
           {hasReactions && (
-            <div className={`flex gap-0.5 mt-1 flex-wrap ${isSent ? 'justify-end' : 'justify-start'}`}>
-              {Object.entries(msg.reactions || {}).filter(([, users]) => users.length > 0).map(([emoji, users]) => (
+            <div className={`flex gap-1 mt-1.5 flex-wrap animate-in fade-in slide-in-from-top-1 duration-300 ${isSent ? 'justify-end mr-1' : 'justify-start ml-1'}`}>
+              {Object.entries(msg.reactions || {}).filter(([, users]) => (users as string[]).length > 0).map(([emoji, users]) => (
                 <button
                   key={emoji}
                   onClick={() => handleReactionClick(emoji)}
-                  className="flex items-center gap-0.5 bg-secondary border border-border rounded-full px-1.5 py-0.5 text-xs hover:bg-secondary/80 transition-colors"
-                  aria-label={`Reacted with ${emoji} (${users.length} times)`}
+                  className="flex items-center gap-1 bg-background/80 backdrop-blur-sm border border-border/50 rounded-full px-2 py-0.5 text-xs hover:bg-secondary transition-all shadow-sm active:scale-90"
+                  aria-label={`Reacted with ${emoji} (${(users as string[]).length} times)`}
                 >
-                  <span>{emoji}</span>
-                  <span className="text-[10px] text-muted-foreground">{users.length}</span>
+                  <span className="scale-110">{emoji}</span>
+                  <span className="text-[10px] font-bold text-muted-foreground">{(users as string[]).length}</span>
                 </button>
               ))}
             </div>
@@ -398,128 +421,106 @@ function MessageBubble({
             <div
               className="absolute inset-0 pointer-events-none flex items-center justify-center z-30 animate-ping animate-pulse"
             >
-              <span className="text-2xl drop-shadow-lg">{reactionAnimation}</span>
+              <span className="text-3xl drop-shadow-2xl">{reactionAnimation}</span>
             </div>
           )}
 
-          {longPressMenu && (
+          {/* Combined Menu (Long Press + Hover) */}
+          {(longPressMenu || reactionTarget === msg.id) && (
             <div
-              className="absolute -top-12 z-30 flex gap-1 bg-secondary border border-border rounded-2xl px-3 py-2 shadow-2xl"
+              className={`absolute -top-12 z-50 flex gap-1.5 bg-background/95 backdrop-blur-md border border-border/50 rounded-2xl px-3 py-2 shadow-2xl animate-in zoom-in-95 slide-in-from-bottom-2 duration-200 ${isSent ? 'right-0' : 'left-0'}`}
             >
-              <button
-                onClick={() => {
-                  onPin(msg);
-                  setLongPressMenu(false);
-                }}
-                className={`px-2 py-1 rounded-lg text-xs transition-colors ${msg.isPinned ? 'text-brand-green bg-green-500/10' : 'text-muted-foreground hover:text-foreground hover:bg-accent'}`}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => { onPin(msg); setLongPressMenu(false); }}
+                className={`h-8 px-2 rounded-xl gap-1.5 transition-all ${msg.isPinned ? 'text-brand-green bg-green-500/10' : 'text-muted-foreground hover:text-foreground'}`}
               >
-                {msg.isPinned ? 'Unpin' : 'Pin'}
-              </button>
-              <button
-                onClick={() => {
-                  onReply(msg);
-                  setLongPressMenu(false);
-                }}
-                className="px-2 py-1 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+                <Pin size={14} className={msg.isPinned ? 'fill-current' : ''} />
+                <span className="text-[11px] font-bold uppercase tracking-wider">{msg.isPinned ? 'Unpin' : 'Pin'}</span>
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => { onReply(msg); setLongPressMenu(false); }}
+                className="h-8 px-2 rounded-xl gap-1.5 text-muted-foreground hover:text-foreground"
               >
-                Reply
-              </button>
-              {isSent && (
+                <Reply size={14} />
+                <span className="text-[11px] font-bold uppercase tracking-wider">Reply</span>
+              </Button>
+              {onForward && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => { onForward(msg); setLongPressMenu(false); }}
+                  className="h-8 px-2 rounded-xl gap-1.5 text-blue-500 hover:text-blue-600 hover:bg-blue-500/10"
+                >
+                  <Forward size={14} />
+                  <span className="text-[11px] font-bold uppercase tracking-wider">Forward</span>
+                </Button>
+              )}
+              {isSent && !msg.isDeleted && (
                 <>
-                  <button
-                    onClick={() => {
-                      onEdit(msg.id);
-                      setLongPressMenu(false);
-                    }}
-                    className="px-2 py-1 rounded-lg text-xs text-blue-400 hover:text-blue-300 hover:bg-blue-500/10 transition-colors"
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => { onEdit(msg.id); setLongPressMenu(false); }}
+                    className="h-8 px-2 rounded-xl gap-1.5 text-blue-500 hover:text-blue-600 hover:bg-blue-500/10"
                   >
-                    Edit
-                  </button>
-                  <button
-                    onClick={() => {
-                      onDelete(msg.id);
-                      setLongPressMenu(false);
-                    }}
-                    className="px-2 py-1 rounded-lg text-xs text-red-400 hover:text-red-300 hover:bg-red-500/10 transition-colors"
+                    <Edit2 size={14} />
+                    <span className="text-[11px] font-bold uppercase tracking-wider">Edit</span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => { onDelete(msg.id); setLongPressMenu(false); }}
+                    className="h-8 px-2 rounded-xl gap-1.5 text-red-500 hover:text-red-600 hover:bg-red-500/10"
                   >
-                    Delete
-                  </button>
+                    <Trash2 size={14} />
+                    <span className="text-[11px] font-bold uppercase tracking-wider">Delete</span>
+                  </Button>
                 </>
               )}
             </div>
           )}
+        </div>
 
-          {/* Hover context menu */}
-          <div className={`absolute -top-8 right-0 opacity-0 group-hover:opacity-100 transition-opacity flex gap-1 pointer-events-none group-hover:pointer-events-auto ${longPressMenu ? 'hidden' : ''}`}>
-            <button
-              onClick={() => onPin(msg)}
-              className={`px-2 py-1 rounded-lg text-xs bg-secondary border border-border transition-colors ${msg.isPinned ? 'text-brand-green' : 'text-muted-foreground hover:text-foreground'}`}
-              aria-label={msg.isPinned ? "Unpin message" : "Pin message"}
-            >
-              {msg.isPinned ? 'Unpin' : 'Pin'}
-            </button>
-            <button
-              onClick={() => onReply(msg)}
-              className="px-2 py-1 rounded-lg text-xs bg-secondary border border-border text-muted-foreground hover:text-foreground transition-colors"
-              aria-label="Reply to this message"
-            >
-              Reply
-            </button>
-            {isSent && (
-              <>
-                <button
-                  onClick={() => onEdit(msg.id)}
-                  className="px-2 py-1 rounded-lg text-xs bg-secondary border border-border text-blue-400 hover:text-blue-300 transition-colors"
-                  aria-label="Edit message"
-                >
-                  Edit
-                </button>
-                <button
-                  onClick={() => onDelete(msg.id)}
-                  className="px-2 py-1 rounded-lg text-xs bg-secondary border border-border text-red-400 hover:text-red-300 transition-colors"
-                  aria-label="Delete message"
-                >
-                  Delete
-                </button>
-              </>
+        {/* Thread preview if has replies */}
+        {hasReplies && isThreadRoot && (
+          <div
+            className={`mt-2 p-3 bg-secondary/30 rounded-2xl border border-border/50 backdrop-blur-sm transition-all hover:bg-secondary/50 cursor-pointer ${isSent ? 'mr-1' : 'ml-1'}`}
+          >
+            <div className="flex items-center gap-2 mb-2">
+              <MessageSquare size={14} className="text-primary/60" />
+              <span className="text-xs font-medium text-muted-foreground">Replies ({relatedMessages.length})</span>
+            </div>
+            <ThreadView
+              messages={relatedMessages.slice(0, 3)} // Preview first 3
+              onReaction={onReaction}
+              onReply={onReply}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              onPin={onPin}
+              reactionTarget={reactionTarget}
+              onSetReactionTarget={onSetReactionTarget}
+              playingAudio={playingAudio}
+              onToggleAudio={onToggleAudio}
+              participantAvatar={participantAvatar}
+              currentUserId={currentUserId}
+              showSenderName={showSenderName}
+            />
+            {relatedMessages.length > 3 && (
+              <Button variant="ghost" size="sm" className="text-xs mt-1 w-full justify-start">
+                View all {relatedMessages.length} replies
+              </Button>
             )}
           </div>
-
-          {/* Thread preview if has replies */}
-          {hasReplies && isThreadRoot && (
-            <div
-              className="mt-2 p-3 bg-accent/30 rounded-xl border border-accent/50"
-            >
-              <div className="flex items-center gap-2 mb-2">
-                <MessageSquare size={14} className="text-muted-foreground" />
-                <span className="text-xs font-medium text-muted-foreground">Replies ({relatedMessages.length})</span>
-              </div>
-              <ThreadView
-                messages={relatedMessages.slice(0, 3)} // Preview first 3
-                onReaction={onReaction}
-                onReply={onReply}
-                onEdit={onEdit}
-                onDelete={onDelete}
-                onPin={onPin}
-                reactionTarget={reactionTarget}
-                onSetReactionTarget={onSetReactionTarget}
-                playingAudio={playingAudio}
-                onToggleAudio={onToggleAudio}
-                participantAvatar={participantAvatar}
-                currentUserId="u1"
-                showSenderName={showSenderName}
-              />
-              {relatedMessages.length > 3 && (
-                <Button variant="ghost" size="sm" className="text-xs mt-1 w-full justify-start">
-                  View all {relatedMessages.length} replies
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
+        )}
       </div>
-    </div>
+    </div >
   );
-}
+});
 
-export default memo(MessageBubble);
+MessageBubble.displayName = 'MessageBubble';
+
+export default MessageBubble;

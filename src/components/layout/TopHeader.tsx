@@ -1,7 +1,6 @@
 import { TabView } from '@/types';
-import { Button } from '@/components/ui/button';
 import { Bell, Search, X, Plus, MessageCircle, QrCode, Send, UserPlus } from 'lucide-react';
-import { CURRENT_USER, WALLET_BALANCES_ARRAY } from '@/constants/mockData';
+import { useBalances, useNotifications, useMarkAllNotificationsRead } from '@/lib/api';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import SearchResults from '@/components/features/SearchResults';
@@ -16,17 +15,17 @@ interface TopHeaderProps {
 }
 
 const pageMeta: Record<TabView, { title: string; subtitle: string }> = {
-  feed: { title: 'OuChat', subtitle: 'Global Platform' },
   chat: { title: 'Chats', subtitle: 'Your conversations' },
-  contacts: { title: 'Contacts', subtitle: 'Friends & connections' },
-  groups: { title: 'Groups', subtitle: 'Communities & discussions' },
+  contacts: { title: 'Contacts', subtitle: 'Friends & groups' },
   profile: { title: 'Me', subtitle: 'Your account' },
   discover: { title: 'Discover', subtitle: 'Find communities & events' },
+  groups: { title: 'Groups', subtitle: 'Your group chats' },
 };
 
 const APP_LOGO_SRC = '/logo.jpg';
 
 const TopHeader = ({ activeTab, onTabChange }: TopHeaderProps) => {
+  const { data: balances = [] } = useBalances();
   const [notifOpen, setNotifOpen] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
   const [showQuickActions, setShowQuickActions] = useState(false);
@@ -35,12 +34,15 @@ const TopHeader = ({ activeTab, onTabChange }: TopHeaderProps) => {
   const [showQRScanner, setShowQRScanner] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
 
-  const notifications = [
-    { id: 'n1', icon: '💸', msg: 'Li Wei sent you ৳5,000', time: '2m ago', unread: true },
-    { id: 'n2', icon: '❤️', msg: 'Sarah liked your post', time: '10m ago', unread: true },
-    { id: 'n3', icon: '👥', msg: 'Tanvir joined Global Traders', time: '1h ago', unread: false },
-    { id: 'n4', icon: '🔄', msg: 'Exchange completed: USD → BDT', time: '2h ago', unread: false },
-  ];
+  const { data: notificationsData = [] } = useNotifications();
+  const markAllRead = useMarkAllNotificationsRead();
+  const notifications = notificationsData.map(n => ({
+    id: n.id,
+    icon: n.type === 'payment' ? '💸' : n.type === 'like' ? '❤️' : n.type === 'friend' ? '👥' : '🔄',
+    msg: n.message,
+    time: n.createdAt,
+    unread: !n.read,
+  }));
   const unreadCount = notifications.filter(n => n.unread).length;
 
   return (
@@ -49,8 +51,8 @@ const TopHeader = ({ activeTab, onTabChange }: TopHeaderProps) => {
         <div className="flex items-center justify-between px-4 py-3 gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
-              onClick={() => onTabChange('feed')}
-              aria-label="Go to home feed"
+              onClick={() => onTabChange('chat')}
+              aria-label="Go to chats"
               title="OuChat Home"
               className="flex-shrink-0 w-9 h-9 rounded-xl overflow-hidden border border-border/60 bg-gradient-to-br from-[#22c55e20] via-[#ef444420] to-[#0ea5e920]"
             >
@@ -58,7 +60,7 @@ const TopHeader = ({ activeTab, onTabChange }: TopHeaderProps) => {
             </button>
             <div className="min-w-0">
               <h1 className="font-bold text-base text-foreground leading-none truncate">
-                {activeTab === 'feed' ? (
+                {activeTab === 'chat' ? (
                   <>Ou<span className="text-brand-green">Chat</span></>
                 ) : (
                   meta.title
@@ -69,12 +71,22 @@ const TopHeader = ({ activeTab, onTabChange }: TopHeaderProps) => {
           </div>
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            <button onClick={() => setShowSearch(true)} className="p-2.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-all min-w-[44px] min-h-[44px] flex items-center justify-center" title="Search">
+            <button
+              onClick={() => setShowSearch(true)}
+              className="p-2.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-all min-w-[44px] min-h-[44px] flex items-center justify-center"
+              title="Search"
+              aria-label="Search"
+            >
               <Search size={18} />
             </button>
 
             <div className="relative">
-              <button onClick={() => setNotifOpen(o => !o)} className="relative p-2.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-all min-w-[44px] min-h-[44px] flex items-center justify-center" title="Notifications">
+              <button
+                onClick={() => setNotifOpen(o => !o)}
+                className="relative p-2.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-secondary transition-all min-w-[44px] min-h-[44px] flex items-center justify-center"
+                title="Notifications"
+                aria-label={`Notifications, ${unreadCount} unread`}
+              >
                 <Bell size={18} />
                 {unreadCount > 0 && (
                   <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full gradient-green text-[9px] font-bold text-white flex items-center justify-center">
@@ -86,93 +98,129 @@ const TopHeader = ({ activeTab, onTabChange }: TopHeaderProps) => {
                 notifications={notifications}
                 isOpen={notifOpen}
                 onClose={() => setNotifOpen(false)}
-                onMarkAllRead={() => toast.success('All marked as read')}
+                onMarkAllRead={() => {
+                  markAllRead.mutate();
+                  toast.success('All marked as read');
+                }}
               />
             </div>
 
-            <button onClick={() => onTabChange('profile')} className="relative ml-1" title="Profile">
-              <img src={CURRENT_USER.avatar} alt={CURRENT_USER.name} className="w-9 h-9 rounded-full object-cover border-2 border-border hover:border-brand-green transition-colors" referrerPolicy="no-referrer" />
-              <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-500 border-2 border-background" />
-            </button>
-
             <div className="relative">
-              <Button variant="ghost" size="icon" className="ml-2 w-10 h-10 bg-green-100 hover:bg-green-200 rounded-full p-0 transition-all group" title="Quick actions" aria-label="Quick actions" onClick={() => setShowQuickActions(true)}>
-                <Plus size={18} className="text-brand-green group-hover:scale-110 transition-transform" />
-              </Button>
-              {showQuickActions && (
-                <div className="absolute right-0 top-full mt-2 w-64 bg-secondary border border-border rounded-2xl shadow-2xl z-50 overflow-hidden">
-                  <div className="p-4 border-b border-border/50">
-                    <h3 className="font-semibold text-sm text-foreground">Quick Actions</h3>
-                    <p className="text-xs text-muted-foreground">Essential tools at your fingertips</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 p-2">
-                    <button onClick={() => { setShowQuickActions(false); onTabChange('chat'); window.dispatchEvent(new CustomEvent('open-new-chat')); }} className="group flex flex-col items-center gap-2 p-3 rounded-xl hover:bg-secondary/50 transition-colors" title="New Chat">
-                      <div className="w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-500/30 flex items-center justify-center group-hover:bg-blue-500/40">
-                        <MessageCircle size={16} className="text-blue-400" />
-                      </div>
-                      <span className="text-xs font-medium text-foreground text-center">New Chat</span>
-                    </button>
-                    <button onClick={() => { setShowQuickActions(false); setShowQRScanner(true); }} className="group flex flex-col items-center gap-2 p-3 rounded-xl hover:bg-secondary/50 transition-colors" title="Scan QR">
-                      <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center group-hover:bg-emerald-500/40">
-                        <QrCode size={16} className="text-emerald-400" />
-                      </div>
-                      <span className="text-xs font-medium text-foreground text-center">Scan QR</span>
-                    </button>
-                    <button onClick={() => { setShowQuickActions(false); setShowPaymentModal(true); }} className="group flex flex-col items-center gap-2 p-3 rounded-xl hover:bg-secondary/50 transition-colors" title="Send Money">
-                      <div className="w-10 h-10 rounded-xl bg-green-500/20 border border-green-500/30 flex items-center justify-center group-hover:bg-green-500/40">
-                        <Send size={16} className="text-green-400" />
-                      </div>
-                      <span className="text-xs font-medium text-foreground text-center">Send Money</span>
-                    </button>
-                    <button onClick={() => { setShowQuickActions(false); onTabChange('contacts'); }} className="group flex flex-col items-center gap-2 p-3 rounded-xl hover:bg-secondary/50 transition-colors" title="Add Contact">
-                      <div className="w-10 h-10 rounded-xl bg-orange-500/20 border border-orange-500/30 flex items-center justify-center group-hover:bg-orange-500/40">
-                        <UserPlus size={16} className="text-orange-400" />
-                      </div>
-                      <span className="text-xs font-medium text-foreground text-center">Add Contact</span>
-                    </button>
-                  </div>
-                </div>
-              )}
+              <button
+                onClick={() => setShowQuickActions(true)}
+                className="ml-1 w-9 h-9 rounded-xl bg-brand-green/10 hover:bg-brand-green/20 text-brand-green flex items-center justify-center transition-all active:scale-90 group"
+                title="Quick actions"
+                aria-label="Quick actions"
+              >
+                <Plus size={18} className="group-hover:rotate-90 transition-transform duration-300" />
+              </button>
             </div>
           </div>
         </div>
       </header>
 
+      {/* Search Overlay */}
       {showSearch && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4" onClick={() => setShowSearch(false)}>
-          <div className="glass rounded-3xl w-full max-w-xl p-5" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div>
-                <p className="text-sm font-semibold text-foreground">Search OuChat</p>
-                <p className="text-[11px] text-muted-foreground">Quickly find chats, contacts, groups, or payments</p>
+        <div className="fixed inset-0 z-50 bg-background/98 backdrop-blur-xl animate-in fade-in duration-200">
+          <div className="p-4 flex flex-col h-full max-w-2xl mx-auto">
+            <div className="flex items-center gap-3 mb-6">
+              <div className="relative flex-1">
+                <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground" size={20} />
+                <input
+                  autoFocus
+                  type="text"
+                  placeholder="Search OuChat..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full bg-secondary border-none rounded-2xl pl-12 pr-4 py-4 text-lg focus:ring-2 focus:ring-brand-green/20 outline-none transition-all"
+                />
               </div>
-              <button onClick={() => setShowSearch(false)} aria-label="Close search" className="p-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground transition-colors" title="Close">
-                <X size={16} />
+              <button
+                onClick={() => setShowSearch(false)}
+                className="p-4 rounded-2xl bg-secondary hover:bg-secondary/80 transition-colors"
+                aria-label="Close search"
+              >
+                <X size={20} />
               </button>
             </div>
-            <div className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)} autoFocus placeholder="Search OuChat..." className="w-full bg-secondary border border-border rounded-2xl pl-10 pr-4 py-3 text-sm text-foreground placeholder-muted-foreground outline-none focus:border-primary/50 transition-colors" />
-            </div>
-            <div className="mt-4 space-y-2 text-sm text-muted-foreground">
+            <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
               <SearchResults query={searchQuery} />
             </div>
           </div>
         </div>
       )}
 
+      {/* Quick Actions Dropdown-style Modal */}
+      {showQuickActions && (
+        <div className="fixed inset-0 z-50 animate-in fade-in duration-200" onClick={() => setShowQuickActions(false)}>
+          <div className="absolute top-16 right-4 w-56 bg-[hsla(220,30%,12%,0.98)] backdrop-blur-2xl border border-white/10 rounded-3xl shadow-2xl overflow-hidden animate-in slide-in-from-top-2 zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
+            <div className="p-2 space-y-1">
+              <div className="px-3 py-2 border-b border-white/5 mb-1">
+                <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Quick Actions</p>
+              </div>
+
+              <button
+                onClick={() => { onTabChange('chat'); setShowQuickActions(false); }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/5 transition-all group"
+              >
+                <div className="w-8 h-8 rounded-xl gradient-green flex items-center justify-center text-white">
+                  <MessageCircle size={16} />
+                </div>
+                <span className="text-sm font-semibold text-white/90 group-hover:text-white">New Chat</span>
+              </button>
+
+              <button
+                onClick={() => { setShowQRScanner(true); setShowQuickActions(false); }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/5 transition-all group"
+              >
+                <div className="w-8 h-8 rounded-xl bg-blue-500/20 text-blue-400 flex items-center justify-center">
+                  <QrCode size={16} />
+                </div>
+                <span className="text-sm font-semibold text-white/90 group-hover:text-white">Scan QR</span>
+              </button>
+
+              <button
+                onClick={() => { setShowPaymentModal(true); setShowQuickActions(false); }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/5 transition-all group"
+              >
+                <div className="w-8 h-8 rounded-xl bg-orange-500/20 text-orange-400 flex items-center justify-center">
+                  <Send size={16} />
+                </div>
+                <span className="text-sm font-semibold text-white/90 group-hover:text-white">Transfer</span>
+              </button>
+
+              <button
+                onClick={() => { onTabChange('contacts'); setShowQuickActions(false); }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl hover:bg-white/5 transition-all group"
+              >
+                <div className="w-8 h-8 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center">
+                  <UserPlus size={16} />
+                </div>
+                <span className="text-sm font-semibold text-white/90 group-hover:text-white">Add Friend</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {showQRScanner && (
-        <QRCodeScanner onScan={(result) => {
-          setShowQRScanner(false);
-          toast.success(`QR scanned: ${result.type} - ${result.text.slice(0, 30)}`);
-        }} onClose={() => setShowQRScanner(false)} />
+        <QRCodeScanner
+          onScan={(data) => {
+            setShowQRScanner(false);
+            toast.success('Found contact: ' + data);
+          }}
+          onClose={() => setShowQRScanner(false)}
+        />
       )}
 
       {showPaymentModal && (
-        <PaymentTransferModal onClose={() => setShowPaymentModal(false)} onSend={(transaction) => {
-          toast.success('Payment sent!');
-          setShowPaymentModal(false);
-        }} balances={WALLET_BALANCES_ARRAY} />
+        <PaymentTransferModal
+          onClose={() => setShowPaymentModal(false)}
+          onSend={(tx) => {
+            toast.success('Payment sent!');
+          }}
+          balances={balances}
+        />
       )}
     </>
   );

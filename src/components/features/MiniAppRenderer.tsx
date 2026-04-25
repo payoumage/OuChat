@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { CheckSquare, BarChart2, Hash, Play, Plus, Check, Trophy, Sword, DollarSign } from 'lucide-react';
 import { useUpdateMiniApp, useMiniAppInstance } from '@/lib/useSocialFeatures';
 import { toast } from 'sonner';
+import { formatNumber } from '@/lib/utils';
 
 interface MiniAppRendererProps {
   type: string;
@@ -111,7 +112,7 @@ const MiniAppRenderer = ({ type, data, instanceId, isSent }: MiniAppRendererProp
                 />
                 <div className="relative flex justify-between items-center text-xs">
                   <span className="font-medium">{opt}</span>
-                  <span className="opacity-60">{votes} ({pct}%)</span>
+                  <span className="opacity-60">{formatNumber(votes)} ({pct}%)</span>
                 </div>
               </button>
             );
@@ -239,12 +240,12 @@ const MiniAppRenderer = ({ type, data, instanceId, isSent }: MiniAppRendererProp
           <div className="flex justify-between items-center mb-4">
             <div className="text-center">
               <div className="text-[10px] uppercase opacity-50 mb-0.5">Score</div>
-              <div className="text-lg font-black text-red-500">{game.score || 0}</div>
+              <div className="text-lg font-black text-red-500">{formatNumber(game.score || 0)}</div>
             </div>
             <div className="h-8 w-px bg-white/10" />
             <div className="text-center">
               <div className="text-[10px] uppercase opacity-50 mb-0.5">High Score</div>
-              <div className="text-lg font-black text-amber-500">{game.highScore || 0}</div>
+              <div className="text-lg font-black text-amber-500">{formatNumber(game.highScore || 0)}</div>
             </div>
           </div>
           <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">

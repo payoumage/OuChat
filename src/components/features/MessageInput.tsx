@@ -36,10 +36,10 @@ export default function MessageInput({
   onCancelEdit,
   onCancelReply,
   photoInputRef,
-  currentUserId = 'u1',
+  currentUserId = '',
   conversationId
 }: MessageInputProps) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showMiniApps, setShowMiniApps] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -216,7 +216,13 @@ export default function MessageInput({
             { icon: Gift, label: 'Red Packet', fn: () => onSend('🧧 Red Packet', 'redpacket') },
             { icon: LayoutGrid, label: 'Apps', fn: () => setShowMiniApps(!showMiniApps) },
           ].map(({ icon: Icon, label, fn }) => (
-            <button key={label} onClick={fn} className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-secondary transition-colors" title={label}>
+            <button
+              key={label}
+              onClick={fn}
+              className="flex flex-col items-center gap-1 p-2 rounded-xl hover:bg-secondary transition-colors"
+              title={label}
+              aria-label={`Send ${label.toLowerCase()}`}
+            >
               <Icon size={18} className="text-muted-foreground hover:text-brand-green" />
               <span className="text-[10px] text-muted-foreground">{label}</span>
             </button>
@@ -228,11 +234,19 @@ export default function MessageInput({
       <div className="flex items-center gap-2">
         <button
           onClick={onToggleExtras}
-          className={`p-1.5 transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg ${showExtras ? 'text-brand-green bg-green-500/10' : 'text-muted-foreground hover:text-foreground hover:bg-secondary'}`}
-          aria-label="Quick actions"
-          title="Quick actions"
+          className={`p-1.5 transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg ${showExtras ? 'text-primary bg-primary/10' : 'text-muted-foreground hover:bg-secondary'}`}
+          aria-label="More attachments"
+          title="More actions"
         >
           <PlusCircle size={18} />
+        </button>
+        <button
+          onClick={() => setShowMiniApps(!showMiniApps)}
+          className={`p-1.5 transition-colors min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg ${showMiniApps ? 'text-indigo-400 bg-indigo-500/10' : 'text-muted-foreground hover:text-indigo-400 hover:bg-secondary'}`}
+          aria-label="Mini-apps"
+          title="Mini-apps"
+        >
+          <LayoutGrid size={18} />
         </button>
 
         {showMiniApps && conversationId && (
@@ -241,14 +255,15 @@ export default function MessageInput({
             onClose={() => setShowMiniApps(false)}
           />
         )}
-        <input
-          ref={inputRef}
+        <textarea
+          ref={inputRef as React.RefObject<HTMLTextAreaElement>}
           data-testid="message-input"
-          type="text"
+          rows={1}
+          style={{ minHeight: '40px', maxHeight: '120px', resize: 'none', overflowY: 'auto' }}
           value={input}
           onChange={e => onInputChange(e.target.value)}
           placeholder={editingId ? "Edit message..." : "Message..."}
-          className="flex-1 bg-secondary border border-border rounded-xl px-3 py-1.5 text-sm text-foreground placeholder-muted-foreground outline-none focus:border-primary/50 transition-colors"
+          className="flex-1 bg-secondary border border-border rounded-xl px-3 py-1.5 text-sm text-foreground placeholder-muted-foreground outline-none focus:border-primary/50 transition-colors scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent"
         />
         <button
           onClick={onToggleEmoji}
@@ -327,13 +342,28 @@ export default function MessageInput({
         title="Upload photo"
         onChange={(e) => {
           const file = e.target.files?.[0];
-          if (file) {
-            const reader = new FileReader();
-            reader.onload = () => {
-              // Assume onSend handles preview
-              onSend('', 'image', file);
+          if (file && file.type.startsWith('image/')) {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d')!;
+            const img = new Image();
+            img.onload = () => {
+              canvas.width = Math.min(img.width, 1024);
+              canvas.height = (canvas.width / img.width) * img.height;
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              canvas.toBlob((blob) => {
+                if (blob) {
+                  const compressedFile = new File([blob], file.name, { type: 'image/jpeg', lastModified: Date.now() });
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    onSend('', 'image', compressedFile);
+                  };
+                  reader.readAsDataURL(compressedFile);
+                }
+              }, 'image/jpeg', 0.8);
             };
-            reader.readAsDataURL(file);
+            img.src = URL.createObjectURL(file);
+          } else {
+            onSend('', 'image', file!);
           }
         }}
       />

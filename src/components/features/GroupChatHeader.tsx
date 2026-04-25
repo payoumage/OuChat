@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { User } from '@/types';
 import { Plus, X, Settings } from 'lucide-react';
+import { formatNumber } from '@/lib/utils';
 
 interface GroupChatHeaderProps {
   groupName: string;
@@ -36,13 +37,13 @@ export default function GroupChatHeader({
           referrerPolicy="no-referrer"
         />
         <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-green-500 border border-background text-xs flex items-center justify-center text-white">
-          {members.length}
+          {formatNumber(members.length)}
         </div>
       </div>
 
       <div className="flex-1">
         <h2 className="font-semibold text-sm text-foreground">{groupName}</h2>
-        <p className="text-xs text-muted-foreground">{members.length} members</p>
+        <p className="text-xs text-muted-foreground">{formatNumber(members.length)} members</p>
       </div>
 
       {isAdmin && (

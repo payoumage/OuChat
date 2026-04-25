@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Post } from '@/types';
 import { Image, Smile, Globe, X } from 'lucide-react';
-import { useCreatePost } from '@/lib/api';
-import { CURRENT_USER } from '@/constants/mockData';
+import { useCreatePost, useCurrentUser } from '@/lib/api';
 import { toast } from 'sonner';
 import FileUpload from '@/components/ui/file-upload';
 
@@ -12,6 +11,7 @@ interface CreatePostProps {
 
 const CreatePost = ({ onPost }: CreatePostProps) => {
   const createPostMutation = useCreatePost();
+  const { data: currentUser } = useCurrentUser();
   const [content, setContent] = useState('');
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [showImageUpload, setShowImageUpload] = useState(false);
@@ -39,11 +39,19 @@ const CreatePost = ({ onPost }: CreatePostProps) => {
 
   const handleSubmit = () => {
     if (!content.trim() && !selectedImage) return;
-    onPost(content, selectedImage || undefined);
-    createPostMutation.mutate({
-      content,
-      image: selectedImage ? URL.createObjectURL(selectedImage) : undefined,
-    } as Partial<Post>);
+
+    if (onPost) {
+      onPost(content, selectedImage || undefined);
+    } else {
+      createPostMutation.mutate({
+        postData: {
+          content,
+          type: 'text'
+        },
+        imageFile: selectedImage || undefined
+      });
+    }
+
     setContent('');
     setSelectedImage(null);
     setShowImageUpload(false);
@@ -61,10 +69,10 @@ const CreatePost = ({ onPost }: CreatePostProps) => {
   return (
     <div className="glass rounded-2xl p-4">
       <div className="flex gap-3">
-        <img 
-          src={CURRENT_USER.avatar} 
-          alt={CURRENT_USER.name} 
-          className="w-10 h-10 rounded-full object-cover flex-shrink-0" 
+        <img
+          src={currentUser?.avatar || '/placeholder.svg'}
+          alt={currentUser?.name || 'User'}
+          className="w-10 h-10 rounded-full object-cover flex-shrink-0"
           referrerPolicy="no-referrer"
         />
         <div className="flex-1">
@@ -105,14 +113,14 @@ const CreatePost = ({ onPost }: CreatePostProps) => {
               <button
                 onClick={() => setShowImageUpload(!showImageUpload)}
                 className="p-2 rounded-xl text-muted-foreground hover:text-brand-green hover:bg-green-500/10 transition-all duration-200 min-w-[44px] min-h-[44px] flex items-center justify-center"
-                aria-label="Add photo" 
+                aria-label="Add photo"
                 title="Add photo"
               >
                 <Image size={18} />
               </button>
-              <button 
+              <button
                 className="p-2 rounded-xl text-muted-foreground hover:text-yellow-400 hover:bg-yellow-500/10 transition-all duration-200 min-w-[44px] min-h-[44px] flex items-center justify-center"
-                aria-label="Add emoji" 
+                aria-label="Add emoji"
                 title="Add emoji"
               >
                 <Smile size={18} />

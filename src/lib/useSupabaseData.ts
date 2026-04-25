@@ -95,6 +95,8 @@ export const useGroups = () => {
   return useQuery({
     queryKey: ['groups'],
     queryFn: async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+
       const { data, error } = await supabase
         .from('groups')
         .select(`
@@ -103,8 +105,6 @@ export const useGroups = () => {
         `);
 
       if (error) throw error;
-
-      const { data: { user } } = await supabase.auth.getUser();
 
       return data.map(group => ({
         ...group,
@@ -129,11 +129,19 @@ export const useJoinGroup = () => {
 
       if (error) throw error;
 
+      // Update conversation participants
+      const { data: convo } = await supabase.from('conversations').select('participants').eq('id', groupId).single();
+      if (convo) {
+        const participants = [...new Set([...(convo.participants || []), user.id])];
+        await supabase.from('conversations').update({ participants }).eq('id', groupId);
+      }
+
       // Increment member count
       await supabase.rpc('increment_group_members', { group_id: groupId });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
       toast.success('Joined group successfully');
     },
     onError: (error: Error) => {
@@ -157,11 +165,19 @@ export const useLeaveGroup = () => {
 
       if (error) throw error;
 
+      // Update conversation participants
+      const { data: convo } = await supabase.from('conversations').select('participants').eq('id', groupId).single();
+      if (convo) {
+        const participants = (convo.participants || []).filter((id: string) => id !== user.id);
+        await supabase.from('conversations').update({ participants }).eq('id', groupId);
+      }
+
       // Decrement member count
       await supabase.rpc('decrement_group_members', { group_id: groupId });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
       toast.success('Left group');
     },
     onError: (error: Error) => {
@@ -180,11 +196,13 @@ export const useCreateGroup = () => {
       const { data, error } = await supabase
         .from('groups')
         .insert({
-          ...newGroup,
+          name: newGroup.name,
+          category: newGroup.category,
+          description: newGroup.description,
           creator_id: user.id,
           member_count: 1,
           posts_count: 0,
-          avatar: newGroup.avatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${newGroup.name}`
+          avatar_url: newGroup.avatar || `https://api.dicebear.com/7.x/identicon/svg?seed=${newGroup.name}`
         })
         .select()
         .single();
@@ -196,10 +214,22 @@ export const useCreateGroup = () => {
         .from('group_members')
         .insert({ group_id: data.id, user_id: user.id });
 
+      // Create a conversation for this group
+      await supabase.from('conversations').insert({
+        id: data.id, // Use same ID for group and its conversation
+        name: newGroup.name,
+        participants: [user.id],
+        is_group: true,
+        admin_ids: [user.id],
+        avatar_url: data.avatar_url,
+        description: newGroup.description
+      });
+
       return data;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['groups'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
       toast.success('Group created successfully!');
     },
     onError: (error: Error) => {

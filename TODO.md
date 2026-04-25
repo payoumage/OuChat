@@ -1,1 +1,0 @@
-- [x] MiniAppRenderer.tsx: Fix prompt replacement (TS errors)

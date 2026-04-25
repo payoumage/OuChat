@@ -1,24 +1,17 @@
 import { useState } from 'react';
 import { Post } from '@/types';
 import { Heart, MessageCircle, Share2, Bookmark, MoreHorizontal, Send } from 'lucide-react';
-import { useAddComment, useTogglePostLike } from '@/lib/api';
-import { Message } from '@/types';
+import { useAddComment, useTogglePostLike, useCurrentUser } from '@/lib/api';
 import { toast } from 'sonner';
+import { timeAgo, formatNumber } from '@/lib/utils';
 
 interface FeedPostProps {
   post: Post;
 }
 
-const timeAgo = (dateStr: string) => {
-  const diff = Date.now() - new Date(dateStr).getTime();
-  const h = Math.floor(diff / 3600000);
-  if (h < 1) return `${Math.floor(diff / 60000)}m ago`;
-  if (h < 24) return `${h}h ago`;
-  return `${Math.floor(h / 24)}d ago`;
-};
-
 const FeedPost = ({ post }: FeedPostProps) => {
   const toggleLikeMutation = useTogglePostLike();
+  const { data: currentUser } = useCurrentUser();
   const [liked, setLiked] = useState(post.liked);
   const [likes, setLikes] = useState(post.likes);
   const [bookmarked, setBookmarked] = useState(false);
@@ -36,7 +29,7 @@ const FeedPost = ({ post }: FeedPostProps) => {
   const handleComment = () => {
     if (!commentInput.trim()) return;
     const newCommentData = {
-      senderId: 'u1',
+      senderId: currentUser?.id || '',
       receiverId: post.authorId,
       content: commentInput.trim(),
       read: true,
@@ -69,7 +62,11 @@ const FeedPost = ({ post }: FeedPostProps) => {
             <p className="text-xs text-muted-foreground">{post.author.username} · {timeAgo(post.createdAt)}</p>
           </div>
         </div>
-        <button title="More options" className="text-muted-foreground hover:text-foreground transition-colors p-1 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-secondary">
+        <button
+          title="More options"
+          aria-label="More options"
+          className="text-muted-foreground hover:text-foreground transition-colors p-1 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl hover:bg-secondary"
+        >
           <MoreHorizontal size={16} />
         </button>
       </div>
@@ -97,7 +94,7 @@ const FeedPost = ({ post }: FeedPostProps) => {
               <Heart size={8} fill="white" className="text-white" />
             </div>
           </div>
-          <span className="text-xs text-muted-foreground">{likes.toLocaleString()} likes</span>
+          <span className="text-xs text-muted-foreground">{formatNumber(likes)} likes</span>
         </div>
       )}
 
@@ -106,25 +103,28 @@ const FeedPost = ({ post }: FeedPostProps) => {
         <div className="flex items-center gap-0.5">
           <button
             onClick={handleLike}
+            aria-label={liked ? 'Unlike post' : 'Like post'}
             className={`flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-medium transition-all duration-200 min-h-[44px] ${liked ? 'text-red-500 bg-red-500/10' : 'text-muted-foreground hover:text-red-400 hover:bg-red-500/5'
               }`}
           >
             <Heart size={15} fill={liked ? 'currentColor' : 'none'} />
-            <span>{likes > 0 ? likes.toLocaleString() : 'Like'}</span>
+            <span>{likes > 0 ? formatNumber(likes) : 'Like'}</span>
           </button>
           <button
             onClick={() => setShowComment(s => !s)}
+            aria-label="Toggle comments"
             className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-secondary transition-all duration-200 min-h-[44px]"
           >
             <MessageCircle size={15} />
-            <span>{commentCount > 0 ? commentCount : 'Comment'}</span>
+            <span>{commentCount > 0 ? formatNumber(commentCount) : 'Comment'}</span>
           </button>
           <button
             onClick={() => toast.success('Link copied!')}
+            aria-label="Share post"
             className="flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-brand-green hover:bg-green-500/5 transition-all duration-200 min-h-[44px]"
           >
             <Share2 size={15} />
-            <span>{post.shares > 0 ? post.shares : 'Share'}</span>
+            <span>{post.shares > 0 ? formatNumber(post.shares) : 'Share'}</span>
           </button>
         </div>
         <button

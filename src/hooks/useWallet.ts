@@ -1,8 +1,9 @@
 import { useAppStore } from '@/store';
 import { toast } from 'sonner';
 import { Transaction, WalletBalance, Currency } from '@/types';
-import { EXCHANGE_RATES } from '@/constants/mockData';
+import { EXCHANGE_RATES, convertCurrency, getExchangeRate } from '@/lib/api';
 import { useState } from 'react';
+import { formatCurrency } from '@/lib/utils';
 
 export const useWallet = () => {
     const { balances, transactions, addTransaction, updateBalance } = useAppStore();
@@ -18,8 +19,7 @@ export const useWallet = () => {
     const exchangePreview = () => {
         const value = Number(walletAmount);
         if (!value || isNaN(value) || walletFromCurrency === walletToCurrency) return null;
-        const rate = (EXCHANGE_RATES as any)[`${walletFromCurrency}_${walletToCurrency}`] ?? 0;
-        return +(value * rate).toFixed(2);
+        return convertCurrency(value, walletFromCurrency, walletToCurrency);
     };
 
     const executeTransaction = async (type: Transaction['type'], amount: number, extra: Partial<Transaction> = {}) => {
@@ -33,7 +33,7 @@ export const useWallet = () => {
         if (type === 'topup') {
             updateBalance(selectedCurrency, sourceBalance.amount, +amount);
         } else if (type === 'exchange') {
-            const converted = +(amount * ((EXCHANGE_RATES as any)[`${walletFromCurrency}_${walletToCurrency}`] ?? 0)).toFixed(2);
+            const converted = convertCurrency(amount, walletFromCurrency, walletToCurrency);
             updateBalance(walletFromCurrency, sourceBalance.amount, -amount);
             const targetBalance = balances.find(b => b.currency === walletToCurrency);
             if (targetBalance) updateBalance(walletToCurrency, targetBalance.amount, +converted);
@@ -53,7 +53,7 @@ export const useWallet = () => {
             ...extra,
         };
         addTransaction(tx);
-        toast.success(`Transaction completed: ${type}`);
+        toast.success(`Transaction completed: ${type} ${formatCurrency(amount, tx.currency, true)}`);
         closeModal();
         return true;
     };
