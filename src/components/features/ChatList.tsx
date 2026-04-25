@@ -18,6 +18,7 @@ const ChatItem = memo(({ convo, onSelect }: ChatItemProps) => {
   return (
     <button
       onClick={() => onSelect(convo)}
+      aria-label={`Chat with ${name}, ${convo.unreadCount > 0 ? convo.unreadCount + ' unread messages' : 'no unread messages'}`}
       className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-secondary/40 transition-all group active:scale-[0.98]"
     >
       <div className="relative flex-shrink-0">
@@ -68,12 +69,14 @@ interface ChatListProps {
   search: string;
   onSearchChange: (query: string) => void;
   onSelectConvo: (convo: Conversation) => void;
+  onNewChat: () => void;
 }
 
 export default function ChatList({
   search,
   onSearchChange,
   onSelectConvo,
+  onNewChat,
 }: ChatListProps) {
   const { data: conversationsData, isLoading, isError, refetch } = useConversations();
   const conversations = useMemo(
@@ -150,37 +153,54 @@ export default function ChatList({
 
   return (
     <div className="space-y-4">
-      {/* Search */}
-      <div className="relative">
-        <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-        <input
-          type="text"
-          placeholder="Search messages..."
-          value={search}
-          onChange={e => {
-            const value = e.target.value;
-            const timeoutId = setTimeout(() => onSearchChange(value), 200);
-            return () => clearTimeout(timeoutId);
-          }}
-          className="w-full bg-secondary border border-border rounded-2xl pl-10 pr-4 py-3 text-sm text-foreground placeholder-muted-foreground outline-none focus:border-primary/50 transition-colors"
-        />
+      {/* Search & Actions */}
+      <div className="flex gap-2">
+        <div className="relative flex-1">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search chats..."
+            value={search}
+            onChange={e => onSearchChange(e.target.value)}
+            className="w-full bg-secondary border border-border rounded-2xl pl-10 pr-4 py-3 text-sm text-foreground placeholder-muted-foreground outline-none focus:border-primary/50 transition-colors"
+          />
+          {search && (
+            <button
+              onClick={() => onSearchChange('')}
+              aria-label="Clear search"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+        <button
+          onClick={onNewChat}
+          className="p-3 rounded-2xl bg-primary text-primary-foreground hover:opacity-90 transition-opacity shadow-sm"
+          title="New Chat"
+          aria-label="Start new chat"
+        >
+          <UserPlus size={20} />
+        </button>
       </div>
 
       {/* Unread badge */}
       {totalUnread > 0 && (
-        <div className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-green-500/10 border border-green-500/20">
+        <div className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-brand-green/10 border border-brand-green/20 animate-in slide-in-from-top duration-300">
           <div className="w-2 h-2 rounded-full bg-brand-green pulse-green flex-shrink-0" />
-          <p className="text-sm text-brand-green font-medium">{totalUnread} unread message{totalUnread > 1 ? 's' : ''}</p>
+          <p className="text-sm text-brand-green font-bold">{totalUnread} unread message{totalUnread > 1 ? 's' : ''}</p>
         </div>
       )}
 
       {/* Online users strip */}
       {conversations.some(c => c.participant?.isOnline ?? false) && (
         <div className="glass rounded-2xl p-3 shadow-sm hover:shadow-md transition-shadow">
-          <p className="text-[11px] font-bold text-muted-foreground mb-3 px-1 flex items-center gap-1.5 uppercase tracking-wider">
-            <div className="w-1 h-1 rounded-full bg-green-500 animate-pulse" />
-            Online now
-          </p>
+          <div className="flex items-center justify-between mb-3 px-1">
+            <p className="text-[11px] font-bold text-muted-foreground flex items-center gap-1.5 uppercase tracking-wider">
+              <span className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
+              Online now
+            </p>
+          </div>
           <div className="flex gap-4 overflow-x-auto scrollbar-hide pb-1">
             {conversations.filter(c => c.participant?.isOnline ?? false).map(c => (
               <button
@@ -224,10 +244,12 @@ export default function ChatList({
               </div>
               <div className="max-w-[200px] mx-auto">
                 <p className="text-sm font-bold text-foreground/80">No conversations</p>
-                <p className="text-xs text-muted-foreground/60 mt-1 leading-relaxed">We couldn't find any chats matching your search.</p>
+                <p className="text-xs text-muted-foreground/60 mt-1 leading-relaxed">
+                  {search ? `We couldn't find any chats matching "${search}".` : "Start a conversation with your contacts."}
+                </p>
                 <button
-                  onClick={() => toast.info('New chat modal opens here')}
-                  className="mt-4 px-4 py-2 bg-primary text-primary-foreground rounded-xl text-sm font-medium hover:opacity-90 transition-opacity"
+                  onClick={onNewChat}
+                  className="mt-4 px-6 py-2.5 bg-primary text-primary-foreground rounded-xl text-sm font-bold hover:opacity-90 transition-opacity shadow-lg shadow-primary/20"
                 >
                   Start New Chat
                 </button>
@@ -244,8 +266,6 @@ export default function ChatList({
           )}
         </div>
       </div>
-
-      {/* Quick Actions modal moved to ChatPage */}
     </div>
   );
 }

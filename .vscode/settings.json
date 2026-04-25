@@ -4,5 +4,25 @@
     "sqlfluff.dialect": "postgres",
     "files.associations": {
         "*.sql": "sql"
-    }
+    },
+    "dotnetAcquisitionExtension.allowInvalidPaths": true,
+    "windowsaistudio.enableRemoteFine-tuningAndInference": true,
+    "windowsaistudio.enableCudaForResourceUsage": true,
+    "azureResourceGroups.enableChatStandIn": true,
+    "azureResourceGroups.duplicateSubscriptionMode": true,
+    "openInGitHub.requireSelectionForLines": true,
+    "openInGitHub.useCommitSHAInURL": true,
+    "github.copilot.chat.agent.autoFix": true,
+    "github.copilot.chat.claudeAgent.allowDangerouslySkipPermissions": true,
+    "github.copilot.chat.rateLimitAutoSwitchToAuto": true,
+    "github.copilot.chat.scopeSelection": true,
+    "github.copilot.chat.codesearch.enabled": true,
+    "github.copilot.chat.copilotMemory.enabled": true,
+    "github.copilot.chat.alternateGeminiModelFPrompt.enabled": true,
+    "github.copilot.chat.alternateGptPrompt.enabled": true,
+    "github.copilot.chat.anthropic.tools.websearch.enabled": true,
+    "github.copilot.chat.githubMcpServer.enabled": true,
+    "github.copilot.chat.responsesApi.promptCacheKey.enabled": true,
+    "github.copilot.chat.responsesApiContextManagement.enabled": true,
+    "github.copilot.chat.switchAgent.enabled": true
 }

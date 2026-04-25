@@ -5,7 +5,7 @@ import { produce } from 'immer';
 import { useEffect } from 'react';
 
 import { Message, Conversation } from '@/types';
-import { subscribeToMessages, subscribeToTypingStatus, broadcastTyping, sendMessage } from '@/lib/api';
+import { subscribeToMessages, subscribeToTypingStatus, broadcastTyping, sendMessage, getCurrentUserId } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 
 interface ChatSlice {
@@ -32,7 +32,7 @@ interface ChatSlice {
     isRecording: boolean;
     recordingTime: number;
     playingAudio: string | null;
-    offlineQueue: Array<{ convoId: string; message: Partial<Message> }>[];
+    offlineQueue: Array<{ convoId: string; message: Partial<Message> }>;
 }
 
 interface ChatActions {
@@ -89,7 +89,7 @@ interface UiSlice {
 interface DataSlice {
     selectedConvo: Conversation | null;
     conversations: Conversation[];
-    offlineQueue: Array<{ convoId: string; message: Partial<Message> }>[];
+    offlineQueue: Array<{ convoId: string; message: Partial<Message> }>;
 }
 
 type ChatStore = UiSlice & DataSlice & ChatActions;
@@ -186,7 +186,12 @@ export const useChatStore = create<ChatStore>()(
 
                     for (const item of queueCopy) {
                         try {
-                            await sendMessage([item.convoId, item.message as Partial<Message>]);
+                            await sendMessage({
+                                convoId: item.convoId,
+                                content: item.message.content || '',
+                                type: item.message.type || 'text',
+                                replyToId: item.message.replyTo?.id,
+                            });
                         } catch (error) {
                             // Put back if failed
                             set(produce((state: ChatStore) => {
@@ -220,12 +225,12 @@ export const useChatStore = create<ChatStore>()(
 );
 
 // Custom hook for realtime subs
-export const useChatRealtime = (convoId: string) => {
+export const useChatRealtime = (convoId: string, currentUserId: string) => {
     const setIsTyping = useChatStore((s) => s.setIsTyping);
     const queryClient = useQueryClient();
 
     useEffect(() => {
-        if (!convoId) return;
+        if (!convoId || !currentUserId) return;
 
         const msgSub = subscribeToMessages(convoId, (payload) => {
             if (payload.eventType === 'INSERT') {
@@ -242,7 +247,7 @@ export const useChatRealtime = (convoId: string) => {
         });
 
         const typingSub = subscribeToTypingStatus(convoId, (payload) => {
-            if (payload.userId !== 'u1') { // only for others
+            if (payload.userId !== currentUserId) { // only for others
                 setIsTyping(payload.isTyping);
             }
         });
@@ -251,6 +256,6 @@ export const useChatRealtime = (convoId: string) => {
             msgSub.unsubscribe();
             typingSub.unsubscribe();
         };
-    }, [convoId, setIsTyping, queryClient]);
+    }, [convoId, currentUserId, setIsTyping, queryClient]);
 };
 

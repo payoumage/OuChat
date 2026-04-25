@@ -1,25 +1,25 @@
 import { TabView } from '@/types';
 import { Home, MessageCircle, Users, User, BookUser, Compass } from 'lucide-react';
 import { useConversations } from '@/lib/api';
+import { useLanguage } from '@/hooks/useLanguage';
 
 interface BottomNavProps {
   activeTab: TabView;
   onTabChange: (tab: TabView) => void;
 }
 
-const navItems = [
-  { id: 'feed' as TabView, icon: Home, label: 'Feed' },
-  { id: 'chat' as TabView, icon: MessageCircle, label: 'Chats' },
-  { id: 'discover' as TabView, icon: Compass, label: 'Discover' },
-  { id: 'contacts' as TabView, icon: BookUser, label: 'Contacts' },
-  { id: 'groups' as TabView, icon: Users, label: 'Groups' },
-  { id: 'profile' as TabView, icon: User, label: 'Me' },
-];
-
 const BottomNav = ({ activeTab, onTabChange }: BottomNavProps) => {
   const { data: conversationsData } = useConversations();
+  const { t } = useLanguage();
   const conversations = conversationsData || [];
   const unreadMessages = conversations.reduce((acc, c) => acc + c.unreadCount, 0);
+
+  const navItems = [
+    { id: 'chat' as TabView, icon: MessageCircle, label: t('chats') },
+    { id: 'discover' as TabView, icon: Compass, label: t('discover') },
+    { id: 'contacts' as TabView, icon: BookUser, label: t('contacts') },
+    { id: 'profile' as TabView, icon: User, label: t('me') },
+  ];
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-40 border-t border-border/80 safe-area-pb bg-background/95 backdrop-blur-xl">

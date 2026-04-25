@@ -1,5 +1,4 @@
 import { useRef, useEffect, useMemo, useCallback, useState, startTransition } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -9,6 +8,7 @@ import {
   markConversationAsRead,
   useCreateConversation,
   useContacts,
+  useCurrentUser,
   deleteMessage,
   editMessage,
   pinMessage,
@@ -20,8 +20,10 @@ import {
   updateGroupInfo,
   subscribeToMessages,
   broadcastTyping,
-  subscribeToTypingStatus
+  subscribeToTypingStatus,
+  useBalances
 } from '@/lib/api';
+import { supabase } from '@/lib/supabaseClient';
 import { Message } from '@/types';
 import {
   X, MessageSquare, UserPlus, Users, AlertCircle, RefreshCw, Search
@@ -33,7 +35,6 @@ import ChatList from '@/components/features/ChatList';
 import MessageInput from '@/components/features/MessageInput';
 import MessageBubble from '@/components/features/MessageBubble';
 import { MessageSkeleton } from '@/components/features/MessageSkeleton';
-import { WALLET_BALANCES_ARRAY } from '@/constants/mockData';
 
 // Core features
 import ChatWindow from '@/components/features/ChatWindow';
@@ -41,11 +42,14 @@ import ThreadView from '@/components/features/ThreadView';
 import QRCodeScanner from '@/components/ui/qr-code-scanner';
 import PaymentTransferModal from '@/components/features/PaymentTransferModal';
 import CreateGroupModal from '@/components/features/CreateGroupModal';
+import ForwardModal from '@/components/features/ForwardModal';
 
 const ChatPage = () => {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const { data: currentUser } = useCurrentUser();
+  const currentUserId = currentUser?.id || '';
   const { data: contactsData } = useContacts();
+  const { data: balances = [] } = useBalances();
   const contacts = useMemo(() => contactsData || [], [contactsData]);
   const { mutate: createConvo } = useCreateConversation();
 
@@ -96,8 +100,8 @@ const ChatPage = () => {
 
   // Removed unused local search state - using store.messageSearch
 
-  // Thread viewing state
-  // Thread state moved to chatStore
+  // Forward modal state
+  const [forwardMessage, setForwardMessage] = useState<Message | null>(null);
 
   // Chat window state
   const {
@@ -114,7 +118,7 @@ const ChatPage = () => {
   const photoInputRef = useRef<HTMLInputElement>(null);
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const selectedConvoId = selectedConvo?.id || '';
-  useChatRealtime(selectedConvoId);
+  useChatRealtime(selectedConvoId, currentUserId);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastBroadcastRef = useRef<boolean>(false);
 
@@ -146,7 +150,7 @@ const ChatPage = () => {
     if (!selectedConvo || currentMessages.length === 0) return;
 
     // Mark incoming messages as delivered immediately
-    const incomingMessages = currentMessages.filter(msg => msg.senderId !== 'u1' && msg.status !== 'read');
+    const incomingMessages = currentMessages.filter(msg => msg.senderId !== currentUserId && msg.status !== 'read');
     incomingMessages.forEach(msg => {
       trackMessageStatus(msg.id, 'delivered');
     });
@@ -157,7 +161,7 @@ const ChatPage = () => {
     }, 1500);
 
     return () => clearTimeout(readTimer);
-  }, [currentMessages, selectedConvo]);
+  }, [currentMessages, selectedConvo, currentUserId]);
 
   // Listen for global quick-action event to open new chat modal
   useEffect(() => {
@@ -165,6 +169,42 @@ const ChatPage = () => {
     window.addEventListener('open-new-chat', handler as EventListener);
     return () => window.removeEventListener('open-new-chat', handler as EventListener);
   }, [toggleNewChat]);
+
+  // Listen for external requests to start a chat with a specific user
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const detail = (e as CustomEvent<{ userId: string; name?: string }>).detail;
+      if (detail?.userId) {
+        createConvo([detail.userId], {
+          onSuccess: (newConvo) => {
+            setSelectedConvo(newConvo as any);
+            toast.success(`Started chat with ${detail.name || 'contact'}`);
+          },
+          onError: () => toast.error('Failed to start chat'),
+        });
+      }
+    };
+    window.addEventListener('start-chat-with-user', handler);
+    return () => window.removeEventListener('start-chat-with-user', handler);
+  }, [createConvo, setSelectedConvo]);
+
+  // Listen for external requests to open an existing conversation
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const convoId = (e as CustomEvent<string>).detail;
+      if (convoId) {
+        supabase.from('conversations').select('*').eq('id', convoId).single().then(({ data, error }) => {
+          if (!error && data) {
+            setSelectedConvo(data as any);
+          } else {
+            toast.error('Conversation not found');
+          }
+        });
+      }
+    };
+    window.addEventListener('start-chat-with-convo', handler);
+    return () => window.removeEventListener('start-chat-with-convo', handler);
+  }, [setSelectedConvo]);
 
   // Sync offline queue on online
   useEffect(() => {
@@ -232,7 +272,7 @@ const ChatPage = () => {
     }
 
     const messageData = {
-      senderId: 'u1',
+      senderId: currentUserId,
       receiverId: selectedConvo.isGroup ? selectedConvo.id : selectedConvo.participant!.id,
       content: text,
       type,
@@ -251,12 +291,17 @@ const ChatPage = () => {
       return;
     }
 
-    sendMessageMutation([selectedConvo.id, messageData]);
+    sendMessageMutation({
+      convoId: selectedConvo.id,
+      content: messageData.content!,
+      type: messageData.type,
+      replyToId: replyingTo?.id
+    });
     setInput('');
     setReplyingTo(null);
     if (showExtras) toggleExtras();
     if (showEmoji) toggleEmoji();
-  }, [input, selectedConvo, editingId, replyingTo, sendMessageMutation, handleEditMessage, setInput, setReplyingTo, toggleExtras, toggleEmoji, showExtras, showEmoji, addToOfflineQueue]);
+  }, [input, selectedConvo, editingId, replyingTo, currentUserId, sendMessageMutation, handleEditMessage, setInput, setReplyingTo, toggleExtras, toggleEmoji, showExtras, showEmoji, addToOfflineQueue]);
 
   const handlePhotoSend = useCallback((file: File) => {
     const reader = new FileReader();
@@ -302,8 +347,10 @@ const ChatPage = () => {
   }, [setReplyingTo, setEditingId, setInput]);
 
   const handlePin = useCallback((msg: Message) => {
-    if (!selectedConvo) return;
-    const action = msg.isPinned ? unpinMessage(msg.id) : pinMessage(selectedConvo.id, msg.id);
+    if (!selectedConvo?.id) return;
+    const action = msg.isPinned
+      ? unpinMessage(selectedConvo.id, msg.id)
+      : pinMessage(selectedConvo.id, msg.id);
     action
       .then(() => {
         queryClient.invalidateQueries({ queryKey: ['messages', selectedConvo.id] });
@@ -396,6 +443,7 @@ const ChatPage = () => {
               search={messageSearch}
               onSearchChange={setMessageSearch}
               onSelectConvo={(convo) => startTransition(() => setSelectedConvo(convo))}
+              onNewChat={() => toggleNewChat()}
             />
 
             {showNewChat && (
@@ -449,7 +497,7 @@ const ChatPage = () => {
                       </button>
 
                       <button
-                        onClick={() => { toggleNewChat(); navigate('/contacts', { state: { addNew: true } }); }}
+                        onClick={() => { toggleNewChat(); window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'contacts' })); }}
                         title="Add contacts"
                         aria-label="Add contacts"
                         className="w-full flex items-center gap-4 px-4 py-4 rounded-2xl bg-[#171717] text-white transition-colors text-left border border-border/30"
@@ -533,7 +581,8 @@ const ChatPage = () => {
                             <button
                               onClick={() => {
                                 toggleContactPicker();
-                                navigate('/contacts', { state: { addNew: true } });
+                                toggleNewChat();
+                                window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'contacts' }));
                               }}
                               className="text-xs text-brand-green hover:underline"
                             >
@@ -556,9 +605,9 @@ const ChatPage = () => {
                                     toast.error('Failed to add member');
                                   }
                                 } else {
-                                  createConvo(contact.id || 'mock_' + Date.now(), {
+                                  createConvo([contact.id], {
                                     onSuccess: (newConvo) => {
-                                      setSelectedConvo(newConvo);
+                                      setSelectedConvo(newConvo as any);
                                       toast.success(`Started chat with ${contact.name || contact.username || 'contact'}`);
                                     },
                                     onError: () => toast.error('Failed to create chat'),
@@ -659,18 +708,20 @@ const ChatPage = () => {
                       <div className="px-4 py-2">
                         <MessageBubble
                           msg={msg}
-                          isSent={msg.senderId === 'u1'}
+                          isSent={msg.senderId === currentUserId}
                           participantAvatar={selectedConvo?.participant?.avatar}
                           onReaction={handleReaction}
                           onReply={handleReplyTo}
                           onEdit={setEditingId}
                           onDelete={handleDeleteMessage}
                           onPin={handlePin}
+                          onForward={setForwardMessage}
                           reactionTarget={reactionTarget}
                           onSetReactionTarget={setReactionTarget}
                           playingAudio={playingAudio}
                           onToggleAudio={togglePlayingAudio}
                           showSenderName={selectedConvo?.isGroup}
+                          currentUserId={currentUserId}
                         />
                       </div>
                     )}
@@ -695,7 +746,7 @@ const ChatPage = () => {
               }}
               onCancelReply={() => setReplyingTo(null)}
               photoInputRef={photoInputRef}
-              currentUserId="u1"
+              currentUserId={currentUserId}
             />
           </div>
         )
@@ -707,14 +758,12 @@ const ChatPage = () => {
             onScan={(result) => {
               toggleQRScanner();
               if (result.type === 'contact') {
-                createConvo(result.text, {
+                createConvo([result.text], {
                   onSuccess: (newConvo) => {
-                    setSelectedConvo(newConvo);
-                    toast.success(`Started conversation with ${result.text}`);
+                    setSelectedConvo(newConvo as any);
+                    toast.success('Found contact: ' + result.text);
                   },
-                  onError: () => {
-                    toast.error('Failed to create conversation');
-                  }
+                  onError: () => toast.error('Failed to create chat'),
                 });
               } else if (result.type === 'payment' || result.type === 'transfer') {
                 toast.success(`Payment/Transfer initiated: ${result.text.slice(0, 30)}`);
@@ -732,7 +781,7 @@ const ChatPage = () => {
             onSend={(transaction) => {
               if (selectedConvo) {
                 const messageData = {
-                  senderId: 'u1',
+                  senderId: currentUserId,
                   receiverId: selectedConvo.isGroup ? selectedConvo.id : selectedConvo.participant!.id,
                   content: transaction.description || `Sent ${transaction.currency} ${transaction.amount}`,
                   type: 'payment',
@@ -742,12 +791,17 @@ const ChatPage = () => {
                   miniAppData: transaction.miniAppData,
                 } as Partial<Message>;
 
-                sendMessageMutation([selectedConvo.id, messageData]);
+                sendMessageMutation({
+                  convoId: selectedConvo.id,
+                  content: messageData.content!,
+                  type: messageData.type,
+                  replyToId: replyingTo?.id
+                });
               }
               toast.success('Payment sent successfully!');
               togglePaymentModal();
             }}
-            balances={WALLET_BALANCES_ARRAY}
+            balances={balances}
           />
         )}
         {showCreateGroup && (
@@ -757,6 +811,13 @@ const ChatPage = () => {
             availableContacts={userContacts}
           />
         )}
+        {/* Forward Modal */}
+        <ForwardModal
+          isOpen={!!forwardMessage}
+          onClose={() => setForwardMessage(null)}
+          message={forwardMessage}
+        />
+
         {showThread && threadParentId && selectedConvo && (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-4" onClick={() => toggleThread(null)}>
             <div className="glass rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
@@ -784,7 +845,7 @@ const ChatPage = () => {
                   playingAudio={playingAudio}
                   onToggleAudio={togglePlayingAudio}
                   participantAvatar={selectedConvo?.participant?.avatar}
-                  currentUserId="u1"
+                  currentUserId={currentUserId}
                   showSenderName={selectedConvo?.isGroup}
                 />
               </div>
@@ -801,7 +862,7 @@ const ChatPage = () => {
                   onSend={(content, type) => {
                     if (content && selectedConvo) {
                       const threadMessage = {
-                        senderId: 'u1',
+                        senderId: currentUserId,
                         receiverId: selectedConvo.isGroup ? selectedConvo.id : selectedConvo.participant!.id,
                         content: content,
                         type: type || 'text',
@@ -809,7 +870,12 @@ const ChatPage = () => {
                         status: 'sending' as const,
                         read: false,
                       } as Partial<Message>;
-                      sendMessageMutation([selectedConvo.id!, threadMessage]);
+                      sendMessageMutation({
+                        convoId: selectedConvo.id!,
+                        content: threadMessage.content!,
+                        type: threadMessage.type,
+                        replyToId: threadMessage.replyTo?.id
+                      });
                       setInput('');
                       if (showExtras) toggleExtras();
                       if (showEmoji) toggleEmoji();
@@ -823,7 +889,7 @@ const ChatPage = () => {
                   }}
                   onCancelReply={() => setReplyingTo(null)}
                   photoInputRef={photoInputRef}
-                  currentUserId="u1"
+                  currentUserId={currentUserId}
                   conversationId={selectedConvo?.id}
                 />
               </div>

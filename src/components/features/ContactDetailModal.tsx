@@ -1,9 +1,8 @@
 import React from 'react';
-import { X, MapPin, Users, Bookmark, MessageCircle, Phone, Video, Star, QrCode, Settings2, Check, ChevronRight } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { X, MapPin, Users, Bookmark, MessageCircle, Phone, Video, Star, QrCode, Settings2, Check, ChevronRight, ShieldAlert, UserMinus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Contact } from '@/types';
-import { useToggleFriendStarred } from '@/lib/useContacts';
+import { useToggleFriendStarred, useBlockFriend, useDeleteFriend } from '@/lib/useContacts';
 import { formatDate, formatNumber } from '@/lib/utils';
 
 interface ContactDetailModalProps {
@@ -23,8 +22,9 @@ const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
     selectedMomentUrl,
     onMomentSelect,
 }) => {
-    const navigate = useNavigate();
     const toggleFriendStarred = useToggleFriendStarred();
+    const blockFriend = useBlockFriend();
+    const deleteFriend = useDeleteFriend();
 
     if (!isOpen || !contact) return null;
 
@@ -33,6 +33,30 @@ const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
     const toggleFavorite = () => {
         onToggleFavorite(c.id);
         toggleFriendStarred.mutate(c.id);
+    };
+
+    const handleBlock = () => {
+        if (confirm(`Are you sure you want to block ${c.user?.name}?`)) {
+            blockFriend.mutate(c.id, {
+                onSuccess: () => {
+                    toast.success('Contact blocked');
+                    onClose();
+                },
+                onError: () => toast.error('Failed to block contact')
+            });
+        }
+    };
+
+    const handleDelete = () => {
+        if (confirm(`Are you sure you want to delete ${c.user?.name} from your contacts?`)) {
+            deleteFriend.mutate(c.id, {
+                onSuccess: () => {
+                    toast.success('Contact deleted');
+                    onClose();
+                },
+                onError: () => toast.error('Failed to delete contact')
+            });
+        }
     };
 
     return (
@@ -137,7 +161,11 @@ const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
 
                     <div className="grid grid-cols-3 gap-4">
                         <button
-                            onClick={() => navigate('/chat', { state: { userId: c.user?.id || '', name: c.user?.name || '' } })}
+                            onClick={() => {
+                                window.dispatchEvent(new CustomEvent('switch-tab', { detail: 'chat' }));
+                                window.dispatchEvent(new CustomEvent('start-chat-with-user', { detail: { userId: c.user?.id || '', name: c.user?.name || '' } }));
+                                onClose();
+                            }}
                             className="flex flex-col items-center gap-2 p-4 glass rounded-3xl hover:bg-secondary/60 transition-all active:scale-95 group border border-border/50"
                             aria-label="Message contact"
                         >
@@ -209,6 +237,33 @@ const ContactDetailModal: React.FC<ContactDetailModalProps> = ({
                                 <span className="text-sm font-semibold text-foreground">Contact Settings</span>
                             </div>
                             <ChevronRight size={16} className="text-muted-foreground group-hover:text-foreground transition-colors" />
+                        </button>
+                    </div>
+
+                    <div className="glass rounded-3xl overflow-hidden border border-red-500/20 divide-y divide-border/50 mb-8">
+                        <button
+                            onClick={handleBlock}
+                            className="w-full flex items-center justify-between px-6 py-4 hover:bg-red-500/5 transition-colors group"
+                            aria-label="Block contact"
+                        >
+                            <div className="flex items-center gap-4">
+                                <div className="w-8 h-8 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center">
+                                    <ShieldAlert size={16} />
+                                </div>
+                                <span className="text-sm font-semibold text-red-500">Block Contact</span>
+                            </div>
+                        </button>
+                        <button
+                            onClick={handleDelete}
+                            className="w-full flex items-center justify-between px-6 py-4 hover:bg-red-500/5 transition-colors group"
+                            aria-label="Delete contact"
+                        >
+                            <div className="flex items-center gap-4">
+                                <div className="w-8 h-8 rounded-xl bg-red-500/10 text-red-500 flex items-center justify-center">
+                                    <UserMinus size={16} />
+                                </div>
+                                <span className="text-sm font-semibold text-red-500">Delete Contact</span>
+                            </div>
                         </button>
                     </div>
                 </div>

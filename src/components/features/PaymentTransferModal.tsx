@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { X, Send, DollarSign, Users, ArrowRightLeft } from 'lucide-react';
 import { toast } from 'sonner';
 import { WalletBalance, Transaction, Currency, Contact } from '@/types';
-import { CONTACTS } from '@/constants/mockData';
 import { formatCurrency, calculateTotalBalance } from '@/lib/utils';
-import { useAppStore } from '@/store';
+import { useBalances } from '@/lib/api';
+import { useMyContacts } from '@/lib/useContacts';
 
 interface PaymentTransferModalProps {
   onClose: () => void;
@@ -21,9 +21,10 @@ export default function PaymentTransferModal({
   miniAppId,
   miniAppData
 }: PaymentTransferModalProps) {
-  const storeBalances = useAppStore(state => state.balances);
-  const balances = propBalances || storeBalances;
-  const contacts = CONTACTS.slice(0, 5);
+  const { data: apiBalances = [] } = useBalances();
+  const { data: contactsData = [] } = useMyContacts();
+  const balances = propBalances || apiBalances;
+  const contacts = contactsData.slice(0, 5);
 
   const [mode, setMode] = useState<'send' | 'request'>('send');
   const [recipient, setRecipient] = useState('');

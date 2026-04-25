@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Users, CreditCard, Clock } from 'lucide-react';
+import { X, Users, CreditCard, Clock, Download } from 'lucide-react';
 import { Conversation, Message } from '@/types';
 import { formatChatTime, formatNumber } from '@/lib/utils';
 
@@ -133,7 +133,30 @@ const ChatInfoModal = ({ isOpen, onClose, selectedConvo, messages }: ChatInfoMod
             <button className="w-full p-3 text-left text-xs text-destructive hover:bg-destructive/5 transition-colors rounded-lg">
               Report {selectedConvo.isGroup ? 'Group' : 'User'}
             </button>
-            <button className="w-full p-3 text-left text-xs text-muted-foreground hover:bg-secondary transition-colors rounded-lg">
+            <button
+              className="w-full p-3 text-left text-xs text-muted-foreground hover:bg-secondary transition-colors rounded-lg flex items-center gap-2"
+              onClick={() => {
+                const data = {
+                  chat: selectedConvo.isGroup ? selectedConvo.groupName : selectedConvo.participant?.name,
+                  exportedAt: new Date().toISOString(),
+                  messages: messages.map(m => ({
+                    id: m.id,
+                    sender: m.sender?.name || m.senderId,
+                    content: m.content,
+                    type: m.type,
+                    createdAt: m.createdAt,
+                  })),
+                };
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `ouchat-export-${selectedConvo.id.slice(0, 8)}-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              <Download size={12} />
               Export Chat ({formatNumber(messages.length)} messages)
             </button>
           </div>

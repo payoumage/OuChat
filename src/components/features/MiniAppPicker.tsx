@@ -17,20 +17,20 @@ const MINI_APPS = [
 
 const MiniAppPicker = ({ conversationId, onClose }: MiniAppPickerProps) => {
   const [loading, setLoading] = useState<string | null>(null);
+  const [showPollConfig, setShowPollConfig] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState('Yes, No');
 
-  const handleLaunch = async (type: string) => {
+  const handleLaunch = async (type: string, configData?: Record<string, string | number | boolean | null | object | string[]>) => {
     setLoading(type);
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Auth required');
 
       // Initialize app data based on type
-      let initialData: Record<string, string | number | boolean | null | object | string[]> = {};
-      if (type === 'poll') {
-        const question = window.prompt('Enter poll question:') || 'What do you think?';
-        const options = (window.prompt('Enter options (comma separated):') || 'Yes,No').split(',').map(o => o.trim());
-        initialData = { question, options, votes: {} };
-      } else if (type === 'todo') {
+      let initialData: Record<string, string | number | boolean | null | object | string[]> = configData || {};
+
+      if (type === 'todo') {
         initialData = { tasks: [] };
       } else if (type === 'chess') {
         initialData = { fen: 'start', turn: 'w', lastMove: '', winner: '' };
@@ -74,6 +74,48 @@ const MiniAppPicker = ({ conversationId, onClose }: MiniAppPickerProps) => {
     }
   };
 
+  if (showPollConfig) {
+    return (
+      <div className="absolute bottom-full left-0 mb-2 w-72 bg-secondary border border-border rounded-2xl shadow-2xl z-[60] overflow-hidden p-4 space-y-3">
+        <h3 className="text-sm font-bold">Configure Poll</h3>
+        <div className="space-y-2">
+          <input
+            autoFocus
+            className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs focus:ring-1 focus:ring-brand-green"
+            placeholder="Question?"
+            value={pollQuestion}
+            onChange={(e) => setPollQuestion(e.target.value)}
+          />
+          <input
+            className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs focus:ring-1 focus:ring-brand-green"
+            placeholder="Options (comma separated)"
+            value={pollOptions}
+            onChange={(e) => setPollOptions(e.target.value)}
+          />
+        </div>
+        <div className="flex gap-2 pt-2">
+          <button
+            onClick={() => setShowPollConfig(false)}
+            className="flex-1 py-2 text-xs font-medium bg-secondary hover:bg-border rounded-xl transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={() => handleLaunch('poll', {
+              question: pollQuestion || 'What do you think?',
+              options: pollOptions.split(',').map(o => o.trim()).filter(o => !!o),
+              votes: {}
+            })}
+            disabled={loading !== null || !pollQuestion}
+            className="flex-1 py-2 text-xs font-bold bg-brand-green text-white rounded-xl hover:opacity-90 disabled:opacity-50 transition-all"
+          >
+            Launch
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="absolute bottom-full left-0 mb-2 w-72 bg-secondary border border-border rounded-2xl shadow-2xl z-[60] overflow-hidden">
       <div className="p-3 border-b border-border/40 flex items-center justify-between bg-secondary/50">
@@ -89,7 +131,10 @@ const MiniAppPicker = ({ conversationId, onClose }: MiniAppPickerProps) => {
         {MINI_APPS.map((app) => (
           <button
             key={app.id}
-            onClick={() => handleLaunch(app.id)}
+            onClick={() => {
+              if (app.id === 'poll') setShowPollConfig(true);
+              else handleLaunch(app.id);
+            }}
             disabled={loading !== null}
             className={`flex flex-col items-center gap-2 p-3 rounded-xl hover:bg-background/50 transition-all group ${loading === app.id ? 'opacity-50' : ''}`}
           >

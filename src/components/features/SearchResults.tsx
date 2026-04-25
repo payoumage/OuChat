@@ -1,7 +1,7 @@
-import { User, Post, Contact, Group, Transaction } from '@/types';
-import { CONTACTS } from '@/constants/mockData';
-import { useSearchUsers, useSearchPosts, useSearchGroups, useTransactions } from '@/lib/api';
-import { MessageCircle, User as UserIcon, FileText, Users, CreditCard, Clock } from 'lucide-react';
+import { User, Post, Contact, Group, Transaction, Message } from '@/types';
+import { useSearchUsers, useSearchPosts, useSearchGroups, useTransactions, useSearchMessages } from '@/lib/api';
+import { useMyContacts } from '@/lib/useContacts';
+import { MessageCircle, User as UserIcon, FileText, Users, CreditCard, Clock, MessageSquare } from 'lucide-react';
 import { formatNumber, formatCurrency, formatChatTime } from '@/lib/utils';
 
 interface SearchResultsProps {
@@ -9,8 +9,8 @@ interface SearchResultsProps {
 }
 
 interface SearchResult {
-  type: 'user' | 'post' | 'contact' | 'group' | 'transaction';
-  item: User | Post | Contact | Group | Transaction;
+  type: 'user' | 'post' | 'contact' | 'group' | 'transaction' | 'message';
+  item: User | Post | Contact | Group | Transaction | Message;
   relevance: number;
 }
 
@@ -18,7 +18,9 @@ const SearchResults = ({ query }: SearchResultsProps) => {
   const { data: users = [] } = useSearchUsers(query);
   const { data: posts = [] } = useSearchPosts(query);
   const { data: groups = [] } = useSearchGroups(query);
+  const { data: messages = [] } = useSearchMessages(query);
   const { data: transactions = [] } = useTransactions();
+  const { data: contacts = [] } = useMyContacts();
 
   const results: SearchResult[] = [];
 
@@ -51,7 +53,15 @@ const SearchResults = ({ query }: SearchResultsProps) => {
     }
   });
 
-  CONTACTS.forEach(contact => {
+  messages.forEach(msg => {
+    const contentMatch = msg.content.toLowerCase().includes(searchTerm);
+    if (contentMatch) {
+      const relevance = 2;
+      results.push({ type: 'message', item: msg, relevance });
+    }
+  });
+
+  contacts.forEach(contact => {
     const nameMatch = contact.user.name.toLowerCase().includes(searchTerm);
     const nicknameMatch = contact.nickname?.toLowerCase().includes(searchTerm);
     if (nameMatch || nicknameMatch) {
@@ -95,6 +105,7 @@ const SearchResults = ({ query }: SearchResultsProps) => {
       case 'contact': return <Users size={16} className="text-purple-400" />;
       case 'group': return <Users size={16} className="text-orange-400" />;
       case 'transaction': return <CreditCard size={16} className="text-emerald-400" />;
+      case 'message': return <MessageSquare size={16} className="text-pink-400" />;
       default: return <MessageCircle size={16} className="text-gray-400" />;
     }
   };
@@ -104,16 +115,32 @@ const SearchResults = ({ query }: SearchResultsProps) => {
       case 'user': {
         const user = result.item as User;
         return (
-          <div key={`${result.type}-${user.id}`} className="flex items-center gap-3 p-3 rounded-xl hover:bg-secondary/50 transition-colors cursor-pointer">
+          <div key={`${result.type}-${user.id}`} className="flex items-center gap-3 p-3 rounded-2xl hover:bg-secondary/50 transition-colors cursor-pointer">
             <img
               src={user.avatar}
               alt={user.name}
-              className="w-10 h-10 rounded-full object-cover"
+              className="w-10 h-10 rounded-xl object-cover"
               referrerPolicy="no-referrer"
             />
             <div className="flex-1 min-w-0">
-              <p className="font-medium text-foreground truncate">{user.name}</p>
-              <p className="text-xs text-muted-foreground truncate">{formatNumber(user.followers)} followers • {user.username}</p>
+              <p className="text-sm font-semibold text-foreground truncate">{user.name}</p>
+              <p className="text-xs text-muted-foreground truncate">{user.username}</p>
+            </div>
+            {getIcon(result.type)}
+          </div>
+        );
+      }
+
+      case 'message': {
+        const msg = result.item as Message;
+        return (
+          <div key={`${result.type}-${msg.id}`} className="flex items-center gap-3 p-3 rounded-2xl hover:bg-secondary/50 transition-colors cursor-pointer">
+            <div className="w-10 h-10 rounded-xl bg-pink-500/10 flex items-center justify-center text-pink-400">
+              <MessageSquare size={20} />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold truncate">{msg.content}</p>
+              <p className="text-[10px] text-muted-foreground">{formatChatTime(msg.createdAt)}</p>
             </div>
             {getIcon(result.type)}
           </div>
@@ -123,11 +150,13 @@ const SearchResults = ({ query }: SearchResultsProps) => {
       case 'post': {
         const post = result.item as Post;
         return (
-          <div key={`${result.type}-${post.id}`} className="flex items-center gap-3 p-3 rounded-xl hover:bg-secondary/50 transition-colors cursor-pointer">
-            <img src={post.author.avatar} alt={post.author.name} className="w-10 h-10 rounded-full object-cover" referrerPolicy="no-referrer" />
+          <div key={`${result.type}-${post.id}`} className="flex items-center gap-3 p-3 rounded-2xl hover:bg-secondary/50 transition-colors cursor-pointer">
+            <div className="w-10 h-10 rounded-xl bg-green-500/10 flex items-center justify-center text-green-400">
+              <FileText size={20} />
+            </div>
             <div className="flex-1 min-w-0">
-              <p className="font-medium text-foreground truncate">{post.author.name}</p>
-              <p className="text-xs text-muted-foreground truncate line-clamp-1">{post.content}</p>
+              <p className="text-sm font-semibold truncate">{post.content}</p>
+              <p className="text-xs text-muted-foreground">by {post.author.name}</p>
             </div>
             {getIcon(result.type)}
           </div>
@@ -137,11 +166,11 @@ const SearchResults = ({ query }: SearchResultsProps) => {
       case 'contact': {
         const contact = result.item as Contact;
         return (
-          <div key={`${result.type}-${contact.id}`} className="flex items-center gap-3 p-3 rounded-xl hover:bg-secondary/50 transition-colors cursor-pointer">
-            <img src={contact.user.avatar} alt={contact.user.name} className="w-10 h-10 rounded-full object-cover" referrerPolicy="no-referrer" />
+          <div key={`${result.type}-${contact.id}`} className="flex items-center gap-3 p-3 rounded-2xl hover:bg-secondary/50 transition-colors cursor-pointer">
+            <img src={contact.user.avatar} alt={contact.user.name} className="w-10 h-10 rounded-xl object-cover" referrerPolicy="no-referrer" />
             <div className="flex-1 min-w-0">
-              <p className="font-medium text-foreground truncate">{contact.nickname || contact.user.name}</p>
-              <p className="text-xs text-muted-foreground truncate">{contact.region}</p>
+              <p className="text-sm font-semibold text-foreground truncate">{contact.nickname || contact.user.name}</p>
+              <p className="text-xs text-muted-foreground truncate">{contact.user.username}</p>
             </div>
             {getIcon(result.type)}
           </div>
@@ -151,13 +180,11 @@ const SearchResults = ({ query }: SearchResultsProps) => {
       case 'group': {
         const group = result.item as Group;
         return (
-          <div key={`${result.type}-${group.id}`} className="flex items-center gap-3 p-3 rounded-xl hover:bg-secondary/50 transition-colors cursor-pointer">
-            <div className="w-10 h-10 rounded-full bg-orange-500/10 flex items-center justify-center text-orange-500">
-              <Users size={20} />
-            </div>
+          <div key={`${result.type}-${group.id}`} className="flex items-center gap-3 p-3 rounded-2xl hover:bg-secondary/50 transition-colors cursor-pointer">
+            <img src={group.avatar} alt={group.name} className="w-10 h-10 rounded-xl object-cover" referrerPolicy="no-referrer" />
             <div className="flex-1 min-w-0">
-              <p className="font-medium text-foreground truncate">{group.name}</p>
-              <p className="text-xs text-muted-foreground truncate">{formatNumber(group.memberCount)} members</p>
+              <p className="text-sm font-semibold text-foreground truncate">{group.name}</p>
+              <p className="text-xs text-muted-foreground truncate">{group.memberCount} members</p>
             </div>
             {getIcon(result.type)}
           </div>
@@ -167,21 +194,13 @@ const SearchResults = ({ query }: SearchResultsProps) => {
       case 'transaction': {
         const tx = result.item as Transaction;
         return (
-          <div key={`${result.type}-${tx.id}`} className="flex items-center gap-3 p-3 rounded-xl hover:bg-secondary/50 transition-colors cursor-pointer">
-            <div className="w-10 h-10 rounded-full bg-emerald-500/10 flex items-center justify-center text-emerald-500">
+          <div key={`${result.type}-${tx.id}`} className="flex items-center gap-3 p-3 rounded-2xl hover:bg-secondary/50 transition-colors cursor-pointer">
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 flex items-center justify-center text-emerald-400">
               <CreditCard size={20} />
             </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <p className="font-medium text-foreground truncate">{tx.description}</p>
-                <p className="text-sm font-semibold text-foreground whitespace-nowrap">
-                  {tx.type === 'send' || tx.type === 'withdraw' ? '-' : '+'}{formatCurrency(tx.amount, tx.currency, true)}
-                </p>
-              </div>
-              <p className="text-xs text-muted-foreground truncate flex items-center gap-1">
-                <Clock size={10} />
-                {formatChatTime(tx.createdAt)} • {tx.status}
-              </p>
+            <div className="flex-1">
+              <p className="text-sm font-semibold text-foreground truncate">{tx.description}</p>
+              <p className="text-xs text-muted-foreground truncate">{formatCurrency(tx.amount, tx.currency)} • {formatChatTime(tx.createdAt)}</p>
             </div>
             {getIcon(result.type)}
           </div>
@@ -194,7 +213,7 @@ const SearchResults = ({ query }: SearchResultsProps) => {
   };
 
   return (
-    <div className="mt-4 space-y-2">
+    <div className="mt-4 space-y-1">
       {sortedResults.map(result => renderResult(result))}
     </div>
   );

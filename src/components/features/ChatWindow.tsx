@@ -44,7 +44,7 @@ function ChatWindow({
   isTyping,
   reactionTarget,
   showChatInfo,
-  currentUserId = 'u1',
+  currentUserId = '',
   onBack,
   onToggleChatInfo,
   onToggleMessageSearch,

@@ -1,0 +1,12 @@
+import { createContext } from 'react';
+
+export type Language = 'en' | 'bn' | 'cn';
+
+export interface LanguageContextType {
+    language: Language;
+    setLanguage: (lang: Language) => void;
+    t: (key: string) => string;
+}
+
+export const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
+

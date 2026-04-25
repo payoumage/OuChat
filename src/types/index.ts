@@ -9,6 +9,7 @@ export interface User {
   isOnline: boolean;
   joinedAt: string;
   region?: string;
+  cover_url?: string;
 }
 
 export interface Post {
@@ -200,5 +201,4 @@ export interface Story {
   createdAt: string;
 }
 
-export type TabView = 'feed' | 'chat' | 'contacts' | 'groups' | 'profile' | 'discover';
-
+export type TabView = 'chat' | 'contacts' | 'profile' | 'discover' | 'groups';

@@ -43,32 +43,49 @@ export const useMyContacts = () => useQuery<Contact[]>({
           following,
           is_online,
           joined_at
+        ),
+        requester:requester_id (
+          id,
+          name,
+          username,
+          avatar_url,
+          bio,
+          followers,
+          following,
+          is_online,
+          joined_at
         )
       `)
-      .or(`status.eq.accepted,requester_id.eq.${user.id}`)
+      .eq('status', 'accepted')
+      .or(`requester_id.eq.${user.id},target_id.eq.${user.id}`)
       .order('created_at', { ascending: false });
 
     if (error) throw error;
 
-    return (acceptedFriends as (FriendRow & { target: ProfileRow })[])?.map((f) => ({
-      id: f.id,
-      user: {
-        id: f.target.id,
-        name: f.target.name,
-        username: f.target.username || '',
-        avatar: f.target.avatar_url || 'https://source.boringavatars.com/beam/120/u1',
-        bio: f.target.bio || '',
-        followers: f.target.followers || 0,
-        following: f.target.following || 0,
-        isOnline: f.target.is_online || false,
-        joinedAt: f.target.joined_at || '',
-      },
-      nickname: '',
-      region: 'Unknown',
-      isFavorite: f.starred || false,
-      friendSince: f.created_at || '',
-      moments: '',
-    })) || [];
+    return (acceptedFriends as any[])?.map((f) => {
+      const isRequester = f.requester_id === user.id;
+      const profile = isRequester ? f.target : f.requester;
+
+      return {
+        id: f.id,
+        user: {
+          id: profile.id,
+          name: profile.name,
+          username: profile.username || '',
+          avatar: profile.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${profile.id}`,
+          bio: profile.bio || '',
+          followers: profile.followers || 0,
+          following: profile.following || 0,
+          isOnline: profile.is_online || false,
+          joinedAt: profile.joined_at || '',
+        },
+        nickname: '',
+        region: 'Unknown',
+        isFavorite: f.starred || false,
+        friendSince: f.created_at || '',
+        moments: '',
+      };
+    }) || [];
   },
 });
 
@@ -135,17 +152,30 @@ export const useAcceptFriend = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (friendId: string) => {
-      const { data, error } = await supabase
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not authenticated');
+
+      const { data: friendship, error } = await supabase
         .from('friends')
         .update({ status: 'accepted' as FriendStatus })
         .eq('id', friendId)
         .select()
         .single();
+
       if (error) throw error;
-      return data;
+
+      // Create a conversation for the new friends
+      await supabase.from('conversations').insert({
+        participants: [friendship.requester_id, friendship.target_id],
+        is_group: false,
+        unread_count: 0,
+      });
+
+      return friendship;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['friends'] });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
     },
   });
 };
@@ -243,32 +273,49 @@ export const useBlockedContacts = () => useQuery<Contact[]>({
           following,
           is_online,
           joined_at
+        ),
+        requester:requester_id (
+          id,
+          name,
+          username,
+          avatar_url,
+          bio,
+          followers,
+          following,
+          is_online,
+          joined_at
         )
       `)
-      .or(`status.eq.blocked,requester_id.eq.${user.id}`)
+      .eq('status', 'blocked')
+      .or(`requester_id.eq.${user.id},target_id.eq.${user.id}`)
       .order('created_at', { ascending: false });
 
     if (error) throw error;
 
-    return (blockedFriends as (FriendRow & { target: ProfileRow })[])?.map((f) => ({
-      id: f.id,
-      user: {
-        id: f.target.id,
-        name: f.target.name,
-        username: f.target.username || '',
-        avatar: f.target.avatar_url || 'https://source.boringavatars.com/beam/120/u1',
-        bio: f.target.bio || '',
-        followers: f.target.followers || 0,
-        following: f.target.following || 0,
-        isOnline: f.target.is_online || false,
-        joinedAt: f.target.joined_at || '',
-      },
-      nickname: '',
-      region: 'Unknown',
-      isFavorite: f.starred || false,
-      friendSince: f.created_at || '',
-      moments: '',
-    })) || [];
+    return (blockedFriends as any[])?.map((f) => {
+      const isRequester = f.requester_id === user.id;
+      const profile = isRequester ? f.target : f.requester;
+
+      return {
+        id: f.id,
+        user: {
+          id: profile.id,
+          name: profile.name,
+          username: profile.username || '',
+          avatar: profile.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${profile.id}`,
+          bio: profile.bio || '',
+          followers: profile.followers || 0,
+          following: profile.following || 0,
+          isOnline: profile.is_online || false,
+          joinedAt: profile.joined_at || '',
+        },
+        nickname: '',
+        region: 'Unknown',
+        isFavorite: f.starred || false,
+        friendSince: f.created_at || '',
+        moments: '',
+      };
+    }) || [];
   },
 });
 

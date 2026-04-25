@@ -1,1 +1,0 @@
-# TODO: Fix ChatPage.tsx Syntax Error\n\n## Progress\n- [x] Created this TODO\n- [ ] Apply syntax fixes\n- [ ] Restart dev server\n- [ ] Verify\n\n## Details\nSyntax error from literal `\\n` in code. Fixing via exact replacements

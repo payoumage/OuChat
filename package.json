@@ -96,6 +96,7 @@
         "tailwindcss-animate": "^1.0.7",
         "three": "^0.181.2",
         "uuid": "^13.0.0",
+        "immer": "^10.1.1",
         "vaul": "^0.9.3",
         "web-vitals": "^5.1.0",
         "xlsx": "^0.18.5",
@@ -113,7 +114,7 @@
         "@types/react-window": "^1.8.8",
         "@vitejs/plugin-react-swc": "^3.5.0",
         "@playwright/test": "^1.48.1",
-        "@axe-core/playwright": "^5.0.0",
+        "@axe-core/playwright": "^4.9.1",
         "autoprefixer": "^10.4.20",
         "eslint": "^9.9.0",
         "eslint-plugin-react-hooks": "^5.1.0-rc.0",
@@ -121,13 +122,12 @@
         "globals": "^15.9.0",
         "happy-dom": "^20.9.0",
         "jsdom": "^29.0.2",
-        "lighthouse": "^11.8.0",
+        "lighthouse": "11.7.0",
         "postcss": "^8.4.47",
         "tailwindcss": "^3.4.11",
         "typescript": "^5.5.3",
         "typescript-eslint": "^8.0.1",
         "vite": "^5.4.1",
-        "vite-bundle-analyzer": "^0.3.1",
         "vitest": "^4.1.4"
     }
 }

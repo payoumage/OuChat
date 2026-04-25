@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Message } from '@/types';
 import { X, Pin } from 'lucide-react';
-import { getPinnedMessages, unpinMessage } from '@/lib/api';
+import { getPinnedMessages, unpinMessage, useCurrentUser } from '@/lib/api';
 import { toast } from 'sonner';
 import { timeAgo, formatNumber } from '@/lib/utils';
 
@@ -16,6 +16,7 @@ export default function PinnedMessagesModal({
   onClose,
   onNavigateToMessage,
 }: PinnedMessagesModalProps) {
+  const { data: currentUser } = useCurrentUser();
   const [pinnedMessages, setPinnedMessages] = useState<Message[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -37,7 +38,7 @@ export default function PinnedMessagesModal({
   const handleUnpin = async (e: React.MouseEvent, messageId: string) => {
     e.stopPropagation();
     try {
-      await unpinMessage(messageId);
+      await unpinMessage(conversationId, messageId);
       toast.success('Message unpinned');
       fetchPinned();
     } catch (error) {
@@ -82,7 +83,7 @@ export default function PinnedMessagesModal({
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-medium text-primary">{msg.senderId === 'u1' ? 'You' : 'Member'}</span>
+                    <span className="text-xs font-medium text-primary">{msg.senderId === currentUser?.id ? 'You' : 'Member'}</span>
                     <span className="text-xs text-muted-foreground">{timeAgo(msg.pinnedAt!)}</span>
                   </div>
                   <button
